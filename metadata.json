@@ -1,0 +1,6 @@
+{
+  "name": "NovaPicks — Curated Global Picks & Smart Affiliate Store",
+  "description": "Discover independently vetted smart home gadgets, innovative kitchen tools, home gardening systems, travel gear, and mobile accessories with real-time pricing in USD, EUR, and AED.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

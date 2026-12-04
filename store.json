@@ -1,0 +1,260 @@
+{
+  "products": [
+    {
+      "id": "np-hub-01",
+      "slug": "aether-ambient-home-hub",
+      "nameEn": "Aether Ambient Matter Hub & Air Monitor",
+      "nameAr": "مركز إيثير الذكي للتحكم بالمنزل ومراقبة الهواء",
+      "category": "smart-home",
+      "descriptionEn": "Eliminates fragmented smart-home apps by unifying lights, climate, locks, and indoor air quality on one glare-free desk display.",
+      "descriptionAr": "يغنيك عن تعدد التطبيقات عبر توحيد الإضاءة والتكييف والأقفال وجودة الهواء في شاشة مكتبية هادئة خالية من التوهج.",
+      "highlightsEn": [
+        "Works natively with Apple Home, Google, Alexa & Matter",
+        "Built-in CO2, temperature & humidity precision sensors",
+        "Zero monthly subscription — local edge automation"
+      ],
+      "highlightsAr": [
+        "متوافق بالكامل مع Apple Home و Google و Alexa ومعيار Matter",
+        "حساسات مدمجة بدقة عالية لقياس ثاني أكسيد الكربون والحرارة والرطوبة",
+        "بدون أي اشتراكات شهرية — أتمتة محلية سريعة وآمنة"
+      ],
+      "priceUsd": 149,
+      "originalPriceUsd": 199,
+      "rating": 4.9,
+      "reviewCount": 1840,
+      "storeName": "Amazon",
+      "affiliateUrl": "https://www.amazon.com/s?k=matter+smart+home+hub+display",
+      "imageUrl": "/src/assets/images/hero_smart_ambient_hub_1796346653928.jpg",
+      "isProductOfTheDay": true,
+      "isWeeklyTrend": true,
+      "isEditorsChoice": true,
+      "createdAt": "2026-11-28T10:00:00.000Z",
+      "updatedAt": "2026-12-01T10:00:00.000Z"
+    },
+    {
+      "id": "np-air-02",
+      "slug": "aeros-hepa-smart-purifier",
+      "nameEn": "Aeros Pro Whisper HEPA-13 Air Purifier",
+      "nameAr": "منقي الهواء الذكي إيروس برو بفلتر HEPA-13",
+      "category": "smart-home",
+      "descriptionEn": "Captures 99.97% of allergens, fine dust, and cooking odors while running at a library-quiet 21dB through the night.",
+      "descriptionAr": "ينقي 99.97% من مسببات الحساسية والغبار الدقيق وروائح الطبخ بهدوء تام يصل إلى 21 ديسيبل طوال الليل.",
+      "highlightsEn": [
+        "True medical-grade H13 HEPA + activated carbon core",
+        "Auto-adjusts fan speed via laser PM2.5 particle sensor",
+        "Covers bedrooms and studios up to 540 sq ft"
+      ],
+      "highlightsAr": [
+        "فلتر HEPA H13 حقيقي مع طبقة كربون نشط لإزالة الروائح",
+        "ضبط تلقائي لسرعة المروحة عبر حساس ليزر للغبار الدقيق",
+        "يغطي غرف النوم والمعيشة حتى 50 متر مربع بكفاءة عالية"
+      ],
+      "priceUsd": 129,
+      "originalPriceUsd": 169,
+      "rating": 4.8,
+      "reviewCount": 920,
+      "storeName": "Amazon",
+      "affiliateUrl": "https://www.amazon.com/s?k=hepa+13+smart+air+purifier",
+      "imageUrl": "/src/assets/images/product_smart_air_purifier_1796346654791.jpg",
+      "isProductOfTheDay": false,
+      "isWeeklyTrend": true,
+      "isEditorsChoice": true,
+      "createdAt": "2026-11-26T10:00:00.000Z",
+      "updatedAt": "2026-12-01T10:00:00.000Z"
+    },
+    {
+      "id": "np-kettle-03",
+      "slug": "barista-pid-gooseneck-kettle",
+      "nameEn": "Stagg-Style PID Precision Gooseneck Kettle",
+      "nameAr": "غلاية القهوة المختصة عنق الإوزة بتحكم حراري PID",
+      "category": "kitchen",
+      "descriptionEn": "Solves bitter or under-extracted pour-over coffee with 1-degree PID thermal stability and a balanced slow-pour spout.",
+      "descriptionAr": "تنهي مشكلة مرارة القهوة أو ضعف استخلاصها بفضل ثبات حراري دقيق بدرجة واحدة وفوهة سكب متوازنة.",
+      "highlightsEn": [
+        "Degree-by-degree PID control from 104°F to 212°F",
+        "60-minute hold mode & integrated brew stopwatch",
+        "Counterbalanced solid walnut ergonomic handle"
+      ],
+      "highlightsAr": [
+        "تحكم حراري رقمي دقيق من 40° إلى 100° مئوية",
+        "مؤقت استخلاص مدمج ووضع حفظ الحرارة لمدة 60 دقيقة",
+        "مقبض خشب جوز متوازن لسكب مريح وثابت"
+      ],
+      "priceUsd": 118,
+      "originalPriceUsd": 155,
+      "rating": 4.9,
+      "reviewCount": 2310,
+      "storeName": "Amazon",
+      "affiliateUrl": "https://www.amazon.com/s?k=pid+gooseneck+electric+coffee+kettle",
+      "imageUrl": "/src/assets/images/product_precision_kettle_1796346654288.jpg",
+      "isProductOfTheDay": false,
+      "isWeeklyTrend": true,
+      "isEditorsChoice": true,
+      "createdAt": "2026-11-25T10:00:00.000Z",
+      "updatedAt": "2026-12-01T10:00:00.000Z"
+    },
+    {
+      "id": "np-garden-04",
+      "slug": "hydroherb-countertop-garden",
+      "nameEn": "HydroHerb 6-Pod Smart Countertop Garden",
+      "nameAr": "حديقة المطبخ المائية الذكية HydroHerb لـ 6 شتلات",
+      "category": "gardening",
+      "descriptionEn": "Turns any kitchen counter into a zero-soil herb farm—grow fresh basil, mint, and cherry tomatoes 3x faster year-round.",
+      "descriptionAr": "تحوّل أي زاوية في المطبخ إلى مزرعة أعشاب نظيفة بدون تربة — تنمو الريحان والنعناع أسرع بـ 3 أضعاف طوال العام.",
+      "highlightsEn": [
+        "Full-spectrum dimmable LED bar with automatic sunrise timer",
+        "Whisper-quiet hydroponic pump circulates oxygenated nutrients",
+        "Includes 6 biodegradable organic seed pods to start day one"
+      ],
+      "highlightsAr": [
+        "إضاءة LED طيفية كاملة مع مؤقت شروق وغروب تلقائي",
+        "مضخة مائية صامتة توزع المغذيات والأكسجين للجذور",
+        "تتضمن 6 كبسولات بذور عضوية جاهزة للزراعة فوراً"
+      ],
+      "priceUsd": 89,
+      "originalPriceUsd": 119,
+      "rating": 4.8,
+      "reviewCount": 745,
+      "storeName": "Amazon",
+      "affiliateUrl": "https://www.amazon.com/s?k=smart+indoor+hydroponic+herb+garden",
+      "imageUrl": "/src/assets/images/product_hydroponic_garden_1796346654598.jpg",
+      "isProductOfTheDay": false,
+      "isWeeklyTrend": true,
+      "isEditorsChoice": false,
+      "createdAt": "2026-11-24T10:00:00.000Z",
+      "updatedAt": "2026-12-01T10:00:00.000Z"
+    },
+    {
+      "id": "np-camp-05",
+      "slug": "alpine-brass-camping-lantern-kit",
+      "nameEn": "Alpine Path 500-Lumen Lantern & Titanium Mug Kit",
+      "nameAr": "فانوس التخييم القابل للشحن 500 لومن مع كوب التيتانيوم",
+      "category": "travel",
+      "descriptionEn": "Replaces disposable batteries and dim camp lights with a waterproof 80-hour USB-C lantern that also tops up your phone.",
+      "descriptionAr": "يغنيك عن البطاريات التقليدية بإضاءة دافئة مقاومة للماء تدوم حتى 80 ساعة مع منفذ شحن طوارئ لهاتفك.",
+      "highlightsEn": [
+        "Stepless warm-to-daylight rotary dimmer (2700K–5000K)",
+        "IP65 weather-sealed housing + built-in 10,000mAh power bank",
+        "Paired with ultralight 450ml pure titanium trail mug"
+      ],
+      "highlightsAr": [
+        "مفتاح دوّار لتدرج الإضاءة من الأصفر الدافئ إلى الأبيض الساطع",
+        "مقاوم للأمطار والغبار IP65 مع بطارية 10,000mAh لشحن الجوال",
+        "يأتي مع كوب تيتانيوم فائق الخفة بسعة 450 مل للرحلات"
+      ],
+      "priceUsd": 74,
+      "originalPriceUsd": 95,
+      "rating": 4.9,
+      "reviewCount": 612,
+      "storeName": "eBay",
+      "affiliateUrl": "https://www.ebay.com/sch/i.html?_nkw=rechargeable+brass+camping+lantern",
+      "imageUrl": "/src/assets/images/product_camping_lantern_1796346656581.jpg",
+      "isProductOfTheDay": false,
+      "isWeeklyTrend": false,
+      "isEditorsChoice": true,
+      "createdAt": "2026-11-23T10:00:00.000Z",
+      "updatedAt": "2026-12-01T10:00:00.000Z"
+    },
+    {
+      "id": "np-dock-06",
+      "slug": "qi2-aluminum-3in1-magnetic-dock",
+      "nameEn": "Flux 3-in-1 Qi2 Machined Aluminum Magnetic Dock",
+      "nameAr": "منصة الشحن المغناطيسية Flux 3 في 1 من الألمنيوم المؤكسد",
+      "category": "smartphone",
+      "descriptionEn": "Clears tangled nightstand cables forever by fast-charging your phone, earbuds, and watch simultaneously on weighted aluminum.",
+      "descriptionAr": "تنهي فوضى الأسلاك بجانب السرير عبر شحن الهاتف والسماعة والساعة لاسلكياً بسرعة 15 واط على قاعدة ألمنيوم متينة.",
+      "highlightsEn": [
+        "Official Qi2 15W fast magnetic alignment for iPhone & Android",
+        "Solid weighted CNC aluminum base stays put for one-hand removal",
+        "Includes braided USB-C cable & 30W GaN travel adapter"
+      ],
+      "highlightsAr": [
+        "شحن مغناطيسي سريع معتمد Qi2 بقدرة 15 واط للهواتف الحديثة",
+        "قاعدة ألمنيوم ثقيلة تسمح بنزع الهاتف بيد واحدة بسهولة",
+        "تشمل كابل USB-C مضفر وشاحن جداري GaN بقدرة 30 واط"
+      ],
+      "priceUsd": 94,
+      "originalPriceUsd": 125,
+      "rating": 4.9,
+      "reviewCount": 1490,
+      "storeName": "Amazon",
+      "affiliateUrl": "https://www.amazon.com/s?k=qi2+3+in+1+aluminum+magnetic+charging+stand",
+      "imageUrl": "/src/assets/images/product_magnetic_dock_1796346655864.jpg",
+      "isProductOfTheDay": false,
+      "isWeeklyTrend": true,
+      "isEditorsChoice": true,
+      "createdAt": "2026-11-22T10:00:00.000Z",
+      "updatedAt": "2026-12-01T10:00:00.000Z"
+    },
+    {
+      "id": "np-scale-07",
+      "slug": "gramflow-espresso-kitchen-scale",
+      "nameEn": "GramFlow Waterproof 0.1g Smart Kitchen & Coffee Scale",
+      "nameAr": "ميزان المطبخ والقهوة الرقمي المقاوم للماء بدقة 0.1 غرام",
+      "category": "kitchen",
+      "descriptionEn": "Delivers pastry-chef and espresso-bar precision with instant 0.1g response, auto-tare timer, and rechargeable USB-C battery.",
+      "descriptionAr": "يمنحك دقة احترافية للحلويات والإسبريسو باستجابة فورية 0.1 غرام ومؤقت تلقائي وبطارية تشحن عبر USB-C.",
+      "highlightsEn": [
+        "0.1g high-sensitivity load cell up to 3kg capacity",
+        "Hidden matte LED matrix display wipes clean in seconds",
+        "Silicone heat-shield pad protects from hot carafes"
+      ],
+      "highlightsAr": [
+        "حساس وزن فائق الدقة 0.1 غرام يتحمل حتى 3 كيلوغرام",
+        "شاشة LED مخفية سهلة التنظيف بمسحة واحدة",
+        "غطاء سيليكون عازل للحرارة قابل للإزالة والغسل"
+      ],
+      "priceUsd": 42,
+      "originalPriceUsd": 58,
+      "rating": 4.7,
+      "reviewCount": 530,
+      "storeName": "AliExpress",
+      "affiliateUrl": "https://www.aliexpress.com/wholesale?SearchText=0.1g+waterproof+coffee+scale+usb+c",
+      "imageUrl": "",
+      "illustrationKey": "scale",
+      "isProductOfTheDay": false,
+      "isWeeklyTrend": false,
+      "isEditorsChoice": false,
+      "createdAt": "2026-11-20T10:00:00.000Z",
+      "updatedAt": "2026-12-01T10:00:00.000Z"
+    },
+    {
+      "id": "np-planter-08",
+      "slug": "terrasense-soil-moisture-probe",
+      "nameEn": "TerraSense Wireless Soil Moisture & Light Sensor Trio",
+      "nameAr": "طقم حساسات TerraSense الذكية لقياس رطوبة التربة والضوء",
+      "category": "gardening",
+      "descriptionEn": "Stops accidental overwatering by sending real-time soil moisture, EC fertility, and sunlight alerts straight to your phone.",
+      "descriptionAr": "يمنع ذبول النباتات بسبب زيادة أو نقص الري عبر إرسال قراءات الرطوبة والخصوبة والإضاءة مباشرة لهاتفك.",
+      "highlightsEn": [
+        "Pack of 3 weatherproof probes for indoor pots or raised beds",
+        "Database of 2,500+ houseplant and vegetable care profiles",
+        "12-month replaceable coin battery per sensor"
+      ],
+      "highlightsAr": [
+        "مجموعة من 3 حساسات مقاومة للماء لأصص المنزل أو الحدائق",
+        "قاعدة بيانات تضم أكثر من 2,500 نبتة وخضروات منزلية",
+        "بطارية تدوم حتى 12 شهراً لكل حساس"
+      ],
+      "priceUsd": 38,
+      "originalPriceUsd": 49,
+      "rating": 4.7,
+      "reviewCount": 388,
+      "storeName": "Temu",
+      "affiliateUrl": "https://www.temu.com/search_result.html?search_key=smart%20soil%20moisture%20sensor",
+      "imageUrl": "",
+      "illustrationKey": "planter",
+      "isProductOfTheDay": false,
+      "isWeeklyTrend": false,
+      "isEditorsChoice": false,
+      "createdAt": "2026-11-18T10:00:00.000Z",
+      "updatedAt": "2026-12-01T10:00:00.000Z"
+    }
+  ],
+  "settings": {
+    "gscVerificationCode": "",
+    "siteUrl": "https://ais-dev-y4kxnsamdjfcwbmn5yo2kv-301412592908.europe-west2.run.app",
+    "dealEndsAt": "2026-12-04T19:14:44.745Z"
+  },
+  "adminAuth": null
+}
