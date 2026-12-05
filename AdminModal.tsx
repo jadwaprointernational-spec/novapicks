@@ -1558,7 +1558,7 @@ export function AdminModal({
                         className="w-4 h-4 accent-[#EF4444]"
                       />
                       <Zap className="w-3.5 h-3.5 text-[#EF4444]" />
-                      <span>{t.trendingTag}</span>
+                      <span>{t.showInTrendingLabel}</span>
                     </label>
                     <label className="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
                       <input

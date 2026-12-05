@@ -51,10 +51,10 @@ export function Navbar({
           <span>{t.brand}</span>
         </a>
 
-        {/* Zone 2: Five concise single-line category links */}
+        {/* Zone 2: Concise single-line category links */}
         <nav
           aria-label="Primary categories"
-          className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-200"
+          className="hidden lg:flex items-center gap-4 xl:gap-6 text-sm font-medium text-slate-200"
         >
           {CATEGORIES.map((cat) => (
             <button
