@@ -1,0 +1,809 @@
+import { DEFAULT_SETTINGS, SEED_PRODUCTS } from '../data/seedCatalog.ts';
+import {
+  GLOBAL_STORES,
+  type CategoryId,
+  type CustomerRequest,
+  type Language,
+  type Product,
+  type PublicFulfilledRequest,
+  type SiteSettings,
+  type StoreName,
+  type StoreOffer,
+  type NewsletterSubscriber,
+} from '../types/store.ts';
+
+export const LS_INIT_KEY = 'hasInitializedCatalog';
+export const LS_PRODUCTS_KEY = 'novapicks_catalog_products';
+export const LS_WISHLIST_KEY = 'novapicks_wishlist';
+export const LS_SETTINGS_KEY = 'novapicks_site_settings';
+export const LS_REQUESTS_KEY = 'novapicks_customer_requests';
+export const LS_NEWSLETTER_KEY = 'novapicks_newsletter_subscribers';
+export const LS_ADMIN_PASS_KEY = 'novapicks_admin_password_hash';
+export const LS_ADMIN_SESSION_KEY = 'novapicks_admin_session';
+
+const VALID_CATEGORIES = new Set<CategoryId>([
+  'smart-home',
+  'kitchen',
+  'gardening',
+  'travel',
+  'smartphone',
+  'pets',
+]);
+
+const VALID_STORES = new Set<StoreName>(GLOBAL_STORES);
+
+export function slugify(text: string): string {
+  const base = text
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-');
+  return base || `item-${Date.now().toString(36)}`;
+}
+
+export function sanitizeSafeUrl(raw: unknown, allowRelativeAndDataImage = false): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+
+  if (allowRelativeAndDataImage) {
+    if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/src/assets/')) {
+      return trimmed;
+    }
+    if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(trimmed)) {
+      return trimmed;
+    }
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+export function parseStoreOffers(rawOffers: unknown): StoreOffer[] {
+  if (!Array.isArray(rawOffers)) return [];
+  const offers: StoreOffer[] = [];
+  const seen = new Set<StoreName>();
+
+  for (const item of rawOffers) {
+    if (!item || typeof item !== 'object') continue;
+    const candidate = item as { storeName?: unknown; priceUsd?: unknown; affiliateUrl?: unknown };
+    const storeName = candidate.storeName as StoreName;
+    if (!VALID_STORES.has(storeName) || seen.has(storeName)) continue;
+
+    const price = Number(candidate.priceUsd);
+    const url = sanitizeSafeUrl(candidate.affiliateUrl, false);
+    if (!Number.isFinite(price) || price <= 0 || !url) continue;
+
+    seen.add(storeName);
+    offers.push({
+      storeName,
+      priceUsd: Number(price.toFixed(2)),
+      affiliateUrl: url,
+    });
+  }
+
+  return offers;
+}
+
+function parseStringList(raw: unknown, max = 6): string[] {
+  if (Array.isArray(raw)) {
+    return raw
+      .map((s) => (typeof s === 'string' ? s.trim() : ''))
+      .filter(Boolean)
+      .slice(0, max);
+  }
+  if (typeof raw === 'string') {
+    return raw
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, max);
+  }
+  return [];
+}
+
+function normalizeProduct(p: Partial<Product>): Product {
+  const seedMatch = p.id ? SEED_PRODUCTS.find((s) => s.id === p.id) : undefined;
+
+  const rawOffers: StoreOffer[] =
+    Array.isArray(p.storeOffers) && p.storeOffers.length > 0
+      ? p.storeOffers.filter((o) => VALID_STORES.has(o.storeName))
+      : seedMatch?.storeOffers && seedMatch.storeOffers.length > 0
+        ? seedMatch.storeOffers
+        : p.storeName && VALID_STORES.has(p.storeName) && p.priceUsd && p.affiliateUrl
+          ? [{ storeName: p.storeName, priceUsd: p.priceUsd, affiliateUrl: p.affiliateUrl }]
+          : [];
+
+  const offers = rawOffers.length > 0 ? rawOffers : seedMatch?.storeOffers || [];
+  const sorted = [...offers].sort((a, b) => a.priceUsd - b.priceUsd);
+  const best = sorted[0];
+
+  return {
+    id: p.id || `np-${crypto.randomUUID().slice(0, 8)}`,
+    slug: p.slug || 'novapicks-item',
+    nameEn: p.nameEn || 'NovaPicks Curated Product',
+    nameAr: p.nameAr || p.nameEn || 'منتج مختار من نوفا بيكس',
+    category: VALID_CATEGORIES.has(p.category as CategoryId)
+      ? (p.category as CategoryId)
+      : 'smart-home',
+    descriptionEn: p.descriptionEn || '',
+    descriptionAr: p.descriptionAr || '',
+    whyPickedEn: p.whyPickedEn || seedMatch?.whyPickedEn || p.descriptionEn || '',
+    whyPickedAr: p.whyPickedAr || seedMatch?.whyPickedAr || p.descriptionAr || '',
+    prosEn:
+      Array.isArray(p.prosEn) && p.prosEn.length > 0
+        ? p.prosEn
+        : seedMatch?.prosEn || p.highlightsEn || [],
+    prosAr:
+      Array.isArray(p.prosAr) && p.prosAr.length > 0
+        ? p.prosAr
+        : seedMatch?.prosAr || p.highlightsAr || [],
+    consEn: Array.isArray(p.consEn) && p.consEn.length > 0 ? p.consEn : seedMatch?.consEn || [],
+    consAr: Array.isArray(p.consAr) && p.consAr.length > 0 ? p.consAr : seedMatch?.consAr || [],
+    setupGuideEn:
+      typeof p.setupGuideEn === 'string' ? p.setupGuideEn : seedMatch?.setupGuideEn || '',
+    setupGuideAr:
+      typeof p.setupGuideAr === 'string' ? p.setupGuideAr : seedMatch?.setupGuideAr || '',
+    highlightsEn: Array.isArray(p.highlightsEn) ? p.highlightsEn : [],
+    highlightsAr: Array.isArray(p.highlightsAr) ? p.highlightsAr : [],
+    priceUsd: best ? best.priceUsd : Number(p.priceUsd) || 49,
+    originalPriceUsd: p.originalPriceUsd,
+    rating: Number(p.rating) || 4.8,
+    reviewCount: Number(p.reviewCount) || 120,
+    storeName: best ? best.storeName : (p.storeName as StoreName) || 'Amazon',
+    affiliateUrl: best ? best.affiliateUrl : p.affiliateUrl || 'https://www.amazon.com',
+    storeOffers: offers,
+    cheaperAlternativeUrl:
+      p.cheaperAlternativeUrl !== undefined
+        ? sanitizeSafeUrl(p.cheaperAlternativeUrl, false) || undefined
+        : seedMatch?.cheaperAlternativeUrl,
+    premiumVersionUrl:
+      p.premiumVersionUrl !== undefined
+        ? sanitizeSafeUrl(p.premiumVersionUrl, false) || undefined
+        : seedMatch?.premiumVersionUrl,
+    expertSource:
+      typeof p.expertSource === 'string'
+        ? p.expertSource.trim() || undefined
+        : seedMatch?.expertSource,
+    expertSummaryEn:
+      typeof p.expertSummaryEn === 'string'
+        ? p.expertSummaryEn.trim() || undefined
+        : seedMatch?.expertSummaryEn,
+    expertSummaryAr:
+      typeof p.expertSummaryAr === 'string'
+        ? p.expertSummaryAr.trim() || undefined
+        : seedMatch?.expertSummaryAr,
+    expertUrl:
+      p.expertUrl !== undefined
+        ? sanitizeSafeUrl(p.expertUrl, false) || undefined
+        : seedMatch?.expertUrl,
+    imageUrl: p.imageUrl || '',
+    videoUrl: p.videoUrl,
+    illustrationKey: p.illustrationKey,
+    isProductOfTheDay: Boolean(p.isProductOfTheDay),
+    isWeeklyTrend: Boolean(p.isWeeklyTrend),
+    isEditorsChoice: Boolean(p.isEditorsChoice),
+    createdAt: p.createdAt || new Date().toISOString(),
+    updatedAt: p.updatedAt || new Date().toISOString(),
+  };
+}
+
+export function loadLocalCatalog(): Product[] {
+  try {
+    const initialized = localStorage.getItem(LS_INIT_KEY) === 'true';
+    const raw = localStorage.getItem(LS_PRODUCTS_KEY);
+
+    if (initialized) {
+      const parsed = raw ? (JSON.parse(raw) as Partial<Product>[]) : [];
+      if (!Array.isArray(parsed)) return [];
+      const normalized = parsed.map(normalizeProduct);
+      return normalized;
+    }
+
+    localStorage.setItem(LS_INIT_KEY, 'true');
+    localStorage.setItem(LS_PRODUCTS_KEY, JSON.stringify(SEED_PRODUCTS));
+    return SEED_PRODUCTS;
+  } catch {
+    return SEED_PRODUCTS;
+  }
+}
+
+export function saveLocalCatalog(products: Product[]): void {
+  try {
+    localStorage.setItem(LS_INIT_KEY, 'true');
+    localStorage.setItem(LS_PRODUCTS_KEY, JSON.stringify(products));
+  } catch (err) {
+    throw new Error(
+      err instanceof Error ? err.message : 'Browser storage limit exceeded while saving catalog.'
+    );
+  }
+}
+
+export interface ProductSaveInput {
+  nameEn: string;
+  nameAr: string;
+  category: CategoryId;
+  originalPriceUsd?: number;
+  rating: number;
+  reviewCount: number;
+  imageUrl: string;
+  videoUrl: string;
+  descriptionEn: string;
+  descriptionAr: string;
+  whyPickedEn: string;
+  whyPickedAr: string;
+  prosEn: string[];
+  prosAr: string[];
+  consEn: string[];
+  consAr: string[];
+  setupGuideEn: string;
+  setupGuideAr: string;
+  highlightsEn: string[];
+  highlightsAr: string[];
+  storeOffers: StoreOffer[];
+  cheaperAlternativeUrl: string;
+  premiumVersionUrl: string;
+  expertSource: string;
+  expertSummaryEn: string;
+  expertSummaryAr: string;
+  expertUrl: string;
+  isProductOfTheDay: boolean;
+  isWeeklyTrend: boolean;
+  isEditorsChoice: boolean;
+}
+
+export function createLocalProduct(input: ProductSaveInput): Product[] {
+  const current = loadLocalCatalog();
+  const storeOffers = parseStoreOffers(input.storeOffers);
+  if (!input.nameEn.trim() || !VALID_CATEGORIES.has(input.category) || storeOffers.length === 0) {
+    throw new Error('Please provide a valid product name, category, and at least one store offer.');
+  }
+
+  const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
+  const now = new Date().toISOString();
+  const isProductOfTheDay = Boolean(input.isProductOfTheDay);
+
+  const baseProducts = isProductOfTheDay
+    ? current.map((p) => ({ ...p, isProductOfTheDay: false }))
+    : current;
+
+  const prosEn = parseStringList(input.prosEn, 6);
+  const prosAr = parseStringList(input.prosAr, 6);
+  const consEn = parseStringList(input.consEn, 6);
+  const consAr = parseStringList(input.consAr, 6);
+  const highlightsEn = parseStringList(input.highlightsEn, 3);
+  const highlightsAr = parseStringList(input.highlightsAr, 3);
+  const descriptionEn = input.descriptionEn.trim();
+  const descriptionAr = input.descriptionAr.trim();
+  const originalPriceUsd = input.originalPriceUsd ? Number(input.originalPriceUsd) : undefined;
+  const rating = Math.min(5, Math.max(1, Number(input.rating) || 4.8));
+  const reviewCount = Math.max(1, Math.round(Number(input.reviewCount) || 120));
+
+  const newProduct: Product = {
+    id: `np-${crypto.randomUUID().slice(0, 8)}`,
+    slug: slugify(input.nameEn),
+    nameEn: input.nameEn.trim(),
+    nameAr: input.nameAr.trim() || input.nameEn.trim(),
+    category: input.category,
+    descriptionEn,
+    descriptionAr: descriptionAr || descriptionEn,
+    whyPickedEn:
+      input.whyPickedEn.trim() ||
+      descriptionEn ||
+      'Selected for top build quality and lowest verified global pricing.',
+    whyPickedAr:
+      input.whyPickedAr.trim() ||
+      descriptionAr ||
+      'تم اختياره لأعلى جودة تصنيع وأفضل سعر عالمي موثوق.',
+    prosEn: prosEn.length > 0 ? prosEn : highlightsEn.length > 0 ? highlightsEn : ['Verified global value'],
+    prosAr: prosAr.length > 0 ? prosAr : highlightsAr.length > 0 ? highlightsAr : ['قيمة وجودة موثوقة عالمياً'],
+    consEn,
+    consAr,
+    setupGuideEn: input.setupGuideEn.trim(),
+    setupGuideAr: input.setupGuideAr.trim(),
+    highlightsEn: highlightsEn.length > 0 ? highlightsEn : prosEn.slice(0, 3),
+    highlightsAr: highlightsAr.length > 0 ? highlightsAr : prosAr.slice(0, 3),
+    priceUsd: bestOffer.priceUsd,
+    originalPriceUsd:
+      originalPriceUsd && Number.isFinite(originalPriceUsd) && originalPriceUsd > bestOffer.priceUsd
+        ? Number(originalPriceUsd.toFixed(2))
+        : undefined,
+    rating: Number(rating.toFixed(1)),
+    reviewCount,
+    storeName: bestOffer.storeName,
+    affiliateUrl: bestOffer.affiliateUrl,
+    storeOffers,
+    cheaperAlternativeUrl: sanitizeSafeUrl(input.cheaperAlternativeUrl, false) || undefined,
+    premiumVersionUrl: sanitizeSafeUrl(input.premiumVersionUrl, false) || undefined,
+    expertSource: input.expertSource.trim().slice(0, 80) || undefined,
+    expertSummaryEn: input.expertSummaryEn.trim().slice(0, 600) || undefined,
+    expertSummaryAr:
+      (input.expertSummaryAr.trim() || input.expertSummaryEn.trim()).slice(0, 600) || undefined,
+    expertUrl: sanitizeSafeUrl(input.expertUrl, false) || undefined,
+    imageUrl: sanitizeSafeUrl(input.imageUrl, true),
+    videoUrl: sanitizeSafeUrl(input.videoUrl, true) || undefined,
+    isProductOfTheDay,
+    isWeeklyTrend: Boolean(input.isWeeklyTrend),
+    isEditorsChoice: Boolean(input.isEditorsChoice),
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const next = [newProduct, ...baseProducts];
+  saveLocalCatalog(next);
+  return next;
+}
+
+export function updateLocalProduct(id: string, input: Partial<ProductSaveInput>): Product[] {
+  const current = loadLocalCatalog();
+  const idx = current.findIndex((p) => p.id === id);
+  if (idx === -1) return current;
+
+  const existing = current[idx];
+  const storeOffers =
+    input.storeOffers !== undefined ? parseStoreOffers(input.storeOffers) : existing.storeOffers;
+  if (storeOffers.length === 0) {
+    throw new Error('At least one valid store offer is required.');
+  }
+
+  const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
+  const isProductOfTheDay =
+    input.isProductOfTheDay !== undefined ? Boolean(input.isProductOfTheDay) : existing.isProductOfTheDay;
+
+  const baseProducts = isProductOfTheDay
+    ? current.map((p) => (p.id === id ? p : { ...p, isProductOfTheDay: false }))
+    : [...current];
+
+  const nameEn = typeof input.nameEn === 'string' && input.nameEn.trim() ? input.nameEn.trim() : existing.nameEn;
+  const nameAr = typeof input.nameAr === 'string' && input.nameAr.trim() ? input.nameAr.trim() : existing.nameAr;
+  const originalPriceUsd =
+    input.originalPriceUsd !== undefined
+      ? input.originalPriceUsd
+        ? Number(input.originalPriceUsd)
+        : undefined
+      : existing.originalPriceUsd;
+
+  const updated: Product = {
+    ...existing,
+    nameEn,
+    nameAr: nameAr || nameEn,
+    slug: slugify(nameEn),
+    category:
+      input.category && VALID_CATEGORIES.has(input.category) ? input.category : existing.category,
+    descriptionEn:
+      typeof input.descriptionEn === 'string' ? input.descriptionEn.trim() : existing.descriptionEn,
+    descriptionAr:
+      typeof input.descriptionAr === 'string' ? input.descriptionAr.trim() : existing.descriptionAr,
+    whyPickedEn:
+      typeof input.whyPickedEn === 'string' ? input.whyPickedEn.trim() : existing.whyPickedEn,
+    whyPickedAr:
+      typeof input.whyPickedAr === 'string' ? input.whyPickedAr.trim() : existing.whyPickedAr,
+    prosEn: input.prosEn !== undefined ? parseStringList(input.prosEn, 6) : existing.prosEn,
+    prosAr: input.prosAr !== undefined ? parseStringList(input.prosAr, 6) : existing.prosAr,
+    consEn: input.consEn !== undefined ? parseStringList(input.consEn, 6) : existing.consEn,
+    consAr: input.consAr !== undefined ? parseStringList(input.consAr, 6) : existing.consAr,
+    setupGuideEn:
+      typeof input.setupGuideEn === 'string' ? input.setupGuideEn.trim() : existing.setupGuideEn || '',
+    setupGuideAr:
+      typeof input.setupGuideAr === 'string' ? input.setupGuideAr.trim() : existing.setupGuideAr || '',
+    highlightsEn:
+      input.highlightsEn !== undefined ? parseStringList(input.highlightsEn, 3) : existing.highlightsEn,
+    highlightsAr:
+      input.highlightsAr !== undefined ? parseStringList(input.highlightsAr, 3) : existing.highlightsAr,
+    priceUsd: bestOffer.priceUsd,
+    originalPriceUsd:
+      originalPriceUsd && Number.isFinite(originalPriceUsd) && originalPriceUsd > bestOffer.priceUsd
+        ? Number(originalPriceUsd.toFixed(2))
+        : undefined,
+    rating:
+      input.rating !== undefined
+        ? Number(Math.min(5, Math.max(1, Number(input.rating))).toFixed(1))
+        : existing.rating,
+    reviewCount:
+      input.reviewCount !== undefined
+        ? Math.max(1, Math.round(Number(input.reviewCount)))
+        : existing.reviewCount,
+    storeName: bestOffer.storeName,
+    affiliateUrl: bestOffer.affiliateUrl,
+    storeOffers,
+    cheaperAlternativeUrl:
+      input.cheaperAlternativeUrl !== undefined
+        ? sanitizeSafeUrl(input.cheaperAlternativeUrl, false) || undefined
+        : existing.cheaperAlternativeUrl,
+    premiumVersionUrl:
+      input.premiumVersionUrl !== undefined
+        ? sanitizeSafeUrl(input.premiumVersionUrl, false) || undefined
+        : existing.premiumVersionUrl,
+    expertSource:
+      typeof input.expertSource === 'string'
+        ? input.expertSource.trim().slice(0, 80) || undefined
+        : existing.expertSource,
+    expertSummaryEn:
+      typeof input.expertSummaryEn === 'string'
+        ? input.expertSummaryEn.trim().slice(0, 600) || undefined
+        : existing.expertSummaryEn,
+    expertSummaryAr:
+      typeof input.expertSummaryAr === 'string'
+        ? input.expertSummaryAr.trim().slice(0, 600) || undefined
+        : existing.expertSummaryAr,
+    expertUrl:
+      input.expertUrl !== undefined
+        ? sanitizeSafeUrl(input.expertUrl, false) || undefined
+        : existing.expertUrl,
+    imageUrl:
+      input.imageUrl !== undefined ? sanitizeSafeUrl(input.imageUrl, true) : existing.imageUrl,
+    videoUrl:
+      input.videoUrl !== undefined
+        ? sanitizeSafeUrl(input.videoUrl, true) || undefined
+        : existing.videoUrl,
+    isProductOfTheDay,
+    isWeeklyTrend:
+      input.isWeeklyTrend !== undefined ? Boolean(input.isWeeklyTrend) : existing.isWeeklyTrend,
+    isEditorsChoice:
+      input.isEditorsChoice !== undefined ? Boolean(input.isEditorsChoice) : existing.isEditorsChoice,
+    updatedAt: new Date().toISOString(),
+  };
+
+  baseProducts[idx] = updated;
+  saveLocalCatalog(baseProducts);
+  return baseProducts;
+}
+
+export function deleteLocalProduct(id: string): Product[] {
+  const current = loadLocalCatalog();
+  const next = current.filter((p) => p.id !== id);
+  saveLocalCatalog(next);
+  return next;
+}
+
+export function clearAllLocalProducts(): Product[] {
+  saveLocalCatalog([]);
+  return [];
+}
+
+/* ---------------- Settings ---------------- */
+
+export function loadLocalSettings(): SiteSettings {
+  try {
+    const raw = localStorage.getItem(LS_SETTINGS_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<SiteSettings>;
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      dealEndsAt: parsed.dealEndsAt || DEFAULT_SETTINGS.dealEndsAt,
+    };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function saveLocalSettings(patch: Partial<SiteSettings>): SiteSettings {
+  const next: SiteSettings = {
+    ...loadLocalSettings(),
+    gscVerificationCode:
+      typeof patch.gscVerificationCode === 'string'
+        ? patch.gscVerificationCode.trim()
+        : loadLocalSettings().gscVerificationCode,
+    siteUrl:
+      typeof patch.siteUrl === 'string'
+        ? sanitizeSafeUrl(patch.siteUrl, false) || patch.siteUrl.trim()
+        : loadLocalSettings().siteUrl,
+  };
+  try {
+    localStorage.setItem(LS_SETTINGS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+  return next;
+}
+
+/* ---------------- Customer Requests ---------------- */
+
+export function loadLocalRequests(): CustomerRequest[] {
+  try {
+    const raw = localStorage.getItem(LS_REQUESTS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as CustomerRequest[]) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalRequests(requests: CustomerRequest[]): void {
+  try {
+    localStorage.setItem(LS_REQUESTS_KEY, JSON.stringify(requests));
+  } catch {
+    // ignore
+  }
+}
+
+export function toPublicFulfilledRequests(requests: CustomerRequest[]): PublicFulfilledRequest[] {
+  return requests
+    .filter((r) => r.status === 'fulfilled' && r.foundPriceUsd && r.foundStoreName && r.foundAffiliateUrl)
+    .map((r) => ({
+      id: r.id,
+      requesterFirstName: r.name.trim().split(/\s+/)[0] || 'Shopper',
+      productQuery: r.productQuery,
+      budgetUsd: r.budgetUsd,
+      foundPriceUsd: r.foundPriceUsd!,
+      foundStoreName: r.foundStoreName!,
+      foundAffiliateUrl: r.foundAffiliateUrl!,
+      fulfilledAt: r.fulfilledAt || r.createdAt,
+    }));
+}
+
+export function submitLocalCustomerRequest(input: {
+  name: string;
+  email: string;
+  productQuery: string;
+  budgetUsd: number;
+}): { ok: true; request: CustomerRequest } | { ok: false; error: string } {
+  const name = input.name.trim().slice(0, 80);
+  const email = input.email.trim().toLowerCase().slice(0, 120);
+  const productQuery = input.productQuery.trim().slice(0, 160);
+  const budgetUsd = Number(input.budgetUsd);
+
+  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !productQuery || !Number.isFinite(budgetUsd) || budgetUsd <= 0) {
+    return {
+      ok: false,
+      error: 'Please enter a valid name, email, product query, and budget.',
+    };
+  }
+
+  const reqItem: CustomerRequest = {
+    id: `req-${crypto.randomUUID().slice(0, 8)}`,
+    name,
+    email,
+    productQuery,
+    budgetUsd: Number(budgetUsd.toFixed(2)),
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+
+  const next = [reqItem, ...loadLocalRequests()];
+  saveLocalRequests(next);
+  return { ok: true, request: reqItem };
+}
+
+export function fulfillLocalCustomerRequest(
+  id: string,
+  foundPriceUsd: number,
+  foundStoreName: StoreName,
+  foundAffiliateUrl: string
+): { requests: CustomerRequest[]; fulfilledRequests: PublicFulfilledRequest[] } {
+  const safeUrl = sanitizeSafeUrl(foundAffiliateUrl, false);
+  if (!Number.isFinite(foundPriceUsd) || foundPriceUsd <= 0 || !VALID_STORES.has(foundStoreName) || !safeUrl) {
+    throw new Error('Please provide a valid found price, global store, and https:// affiliate URL.');
+  }
+
+  const current = loadLocalRequests();
+  const next = current.map((r) =>
+    r.id === id
+      ? {
+          ...r,
+          status: 'fulfilled' as const,
+          foundPriceUsd: Number(foundPriceUsd.toFixed(2)),
+          foundStoreName,
+          foundAffiliateUrl: safeUrl,
+          fulfilledAt: new Date().toISOString(),
+        }
+      : r
+  );
+  saveLocalRequests(next);
+  return {
+    requests: next,
+    fulfilledRequests: toPublicFulfilledRequests(next),
+  };
+}
+
+export function deleteLocalCustomerRequest(id: string): {
+  requests: CustomerRequest[];
+  fulfilledRequests: PublicFulfilledRequest[];
+} {
+  const next = loadLocalRequests().filter((r) => r.id !== id);
+  saveLocalRequests(next);
+  return {
+    requests: next,
+    fulfilledRequests: toPublicFulfilledRequests(next),
+  };
+}
+
+/* ---------------- Newsletter Subscribers ---------------- */
+
+export function loadLocalSubscribers(): NewsletterSubscriber[] {
+  try {
+    const raw = localStorage.getItem(LS_NEWSLETTER_KEY);
+    const parsed = raw ? (JSON.parse(raw) as NewsletterSubscriber[]) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalSubscribers(subs: NewsletterSubscriber[]): void {
+  try {
+    localStorage.setItem(LS_NEWSLETTER_KEY, JSON.stringify(subs));
+  } catch {
+    // ignore
+  }
+}
+
+export function subscribeLocalNewsletter(
+  emailRaw: string,
+  lang: Language
+): { ok: true; alreadySubscribed: boolean; subscriber: NewsletterSubscriber } | { ok: false; error: string } {
+  const email = emailRaw.trim().toLowerCase().slice(0, 120);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: 'Please enter a valid email address.' };
+  }
+
+  const current = loadLocalSubscribers();
+  const existing = current.find((s) => s.email === email);
+  if (existing) {
+    return { ok: true, alreadySubscribed: true, subscriber: existing };
+  }
+
+  const subscriber: NewsletterSubscriber = {
+    id: `sub-${crypto.randomUUID().slice(0, 8)}`,
+    email,
+    lang: lang === 'ar' ? 'ar' : 'en',
+    createdAt: new Date().toISOString(),
+  };
+
+  saveLocalSubscribers([subscriber, ...current]);
+  return { ok: true, alreadySubscribed: false, subscriber };
+}
+
+export function deleteLocalSubscriber(id: string): NewsletterSubscriber[] {
+  const next = loadLocalSubscribers().filter((s) => s.id !== id);
+  saveLocalSubscribers(next);
+  return next;
+}
+
+/* ---------------- Persistent Local Owner Auth ---------------- */
+
+function fallbackHashString(input: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+async function hashWithSalt(password: string, salt: string): Promise<string> {
+  const payload = `novapicks:${salt}:${password}`;
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const data = new TextEncoder().encode(payload);
+      const digest = await crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    // fallback if crypto.subtle is blocked
+  }
+  return `fb-${fallbackHashString(payload)}`;
+}
+
+export function isLocalAdminConfigured(): boolean {
+  try {
+    return Boolean(localStorage.getItem(LS_ADMIN_PASS_KEY));
+  } catch {
+    return false;
+  }
+}
+
+export function isLocalAdminUnlocked(): boolean {
+  try {
+    return localStorage.getItem(LS_ADMIN_SESSION_KEY) === 'unlocked';
+  } catch {
+    return false;
+  }
+}
+
+export function lockLocalAdminSession(): void {
+  try {
+    localStorage.removeItem(LS_ADMIN_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export async function setupLocalAdminPassword(password: string): Promise<void> {
+  const salt =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID().slice(0, 12)
+      : Date.now().toString(36);
+  const hash = await hashWithSalt(password, salt);
+  localStorage.setItem(LS_ADMIN_PASS_KEY, JSON.stringify({ salt, hash }));
+  localStorage.setItem(LS_ADMIN_SESSION_KEY, 'unlocked');
+}
+
+export async function verifyLocalAdminPassword(password: string): Promise<boolean> {
+  try {
+    const raw = localStorage.getItem(LS_ADMIN_PASS_KEY);
+    if (!raw) {
+      // No saved password yet -> allow setting it immediately and unlocking
+      await setupLocalAdminPassword(password);
+      return true;
+    }
+    const stored = JSON.parse(raw) as { salt?: string; hash?: string };
+    if (!stored.salt || !stored.hash) {
+      await setupLocalAdminPassword(password);
+      return true;
+    }
+    const candidate = await hashWithSalt(password, stored.salt);
+    if (candidate === stored.hash) {
+      localStorage.setItem(LS_ADMIN_SESSION_KEY, 'unlocked');
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/* ---------------- Local Image Compression Helper ---------------- */
+
+export async function compressImageToDataUrl(file: File): Promise<string> {
+  const allowed = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+  if (!allowed.has(file.type)) {
+    throw new Error('Unsupported image type. Please use JPG, PNG, WebP, or GIF.');
+  }
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.readAsDataURL(file);
+  });
+
+  if (file.type === 'image/gif' || file.size <= 180 * 1024) {
+    return rawDataUrl;
+  }
+
+  // Resize large photos cleanly in browser so localStorage never overflows
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Invalid image data'));
+      image.src = rawDataUrl;
+    });
+
+    const maxDim = 960;
+    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return rawDataUrl;
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const compressed = canvas.toDataURL('image/webp', 0.82);
+    if (compressed.startsWith('data:image/webp')) {
+      return compressed;
+    }
+    return canvas.toDataURL('image/jpeg', 0.82);
+  } catch {
+    return rawDataUrl;
+  }
+}
