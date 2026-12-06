@@ -196,9 +196,7 @@ export async function initStorage(): Promise<void> {
           importBackupJson(backupText);
         }
       } catch {
-        // Fallback to SEED_PRODUCTS if offline or file unavailable
-      }
-    }
+    
 
     isInitialized = true;
   })();
