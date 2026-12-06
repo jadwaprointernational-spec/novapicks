@@ -327,3 +327,403 @@ function normalizeProduct(raw: Partial<Product>, index = 0): Product {
     seoKeywordsAr: Array.isArray(raw.seoKeywordsAr) ? raw.seoKeywordsAr : [],
     nameEn: raw.nameEn || 'Untitled Product',
     nameAr: raw.nameAr || raw.nameEn || 'منتج بدون اسم',
+        category,
+    imageUrl: raw.imageUrl || '',
+    galleryUrls: Array.isArray(raw.galleryUrls) ? raw.galleryUrls : [],
+    videoUrl: typeof raw.videoUrl === 'string' ? raw.videoUrl : '',
+    rating: Number(raw.rating) || 4.7,
+    reviewCount: Number(raw.reviewCount) || 120,
+    originalPriceUsd: Number(raw.originalPriceUsd) || 0,
+    isFeatured: Boolean(raw.isFeatured),
+    isProductOfDay: Boolean(raw.isProductOfDay),
+    isEditorChoice: Boolean(raw.isEditorChoice),
+    badgeTextEn: raw.badgeTextEn || '',
+    badgeTextAr: raw.badgeTextAr || '',
+    descriptionEn: raw.descriptionEn || '',
+    descriptionAr: raw.descriptionAr || '',
+    whyPickedEn: raw.whyPickedEn || '',
+    whyPickedAr: raw.whyPickedAr || '',
+    prosEn: Array.isArray(raw.prosEn) ? raw.prosEn : [],
+    prosAr: Array.isArray(raw.prosAr) ? raw.prosAr : [],
+    consEn: Array.isArray(raw.consEn) ? raw.consEn : [],
+    consAr: Array.isArray(raw.consAr) ? raw.consAr : [],
+    setupGuideEn: raw.setupGuideEn || '',
+    setupGuideAr: raw.setupGuideAr || '',
+    expertReview: raw.expertReview
+      ? {
+          source: raw.expertReview.source || 'NovaPicks Lab',
+          summaryEn: raw.expertReview.summaryEn || '',
+          summaryAr: raw.expertReview.summaryAr || '',
+          url: raw.expertReview.url || '',
+        }
+      : undefined,
+    offers: baseOffers,
+    createdAt: raw.createdAt || new Date().toISOString(),
+  };
+
+  return ensureProductSeo(normalized);
+}
+
+export function getProducts(): Product[] {
+  try {
+    const raw = readStorageItem(PRODUCTS_KEY);
+    if (!raw) {
+      const seeded = SEED_PRODUCTS.map((p, idx) => normalizeProduct(p, idx));
+      saveProducts(seeded);
+      return seeded;
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      const seeded = SEED_PRODUCTS.map((p, idx) => normalizeProduct(p, idx));
+      saveProducts(seeded);
+      return seeded;
+    }
+    return parsed.map((p, idx) => normalizeProduct(p, idx));
+  } catch {
+    return SEED_PRODUCTS.map((p, idx) => normalizeProduct(p, idx));
+  }
+}
+
+export function saveProducts(products: Product[]): void {
+  const normalized = products.map((p, idx) => normalizeProduct(p, idx));
+  writeStorageItem(PRODUCTS_KEY, JSON.stringify(normalized));
+  window.dispatchEvent(new Event('novapicks-storage-updated'));
+}
+
+export function addOrUpdateProduct(product: Product): Product[] {
+  const current = getProducts();
+  const normalized = normalizeProduct(product);
+
+  const updatedList = normalized.isProductOfDay
+    ? current.map((p) => ({ ...p, isProductOfDay: false }))
+    : [...current];
+
+  const existingIndex = updatedList.findIndex((p) => p.id === normalized.id);
+  if (existingIndex >= 0) {
+    updatedList[existingIndex] = normalized;
+  } else {
+    updatedList.unshift(normalized);
+  }
+
+  saveProducts(updatedList);
+  return updatedList;
+}
+
+export function deleteProduct(productId: string): Product[] {
+  const filtered = getProducts().filter((p) => p.id !== productId);
+  saveProducts(filtered);
+  return filtered;
+}
+
+export function resetCatalogToDefault(): Product[] {
+  const seeded = SEED_PRODUCTS.map((p, idx) => normalizeProduct(p, idx));
+  saveProducts(seeded);
+  return seeded;
+}
+
+export function getSettings(): SiteSettings {
+  try {
+    const raw = readStorageItem(SETTINGS_KEY);
+    if (!raw) {
+      writeStorageItem(SETTINGS_KEY, JSON.stringify(DEFAULT_SETTINGS));
+      return DEFAULT_SETTINGS;
+    }
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      affiliateTags: {
+        ...DEFAULT_SETTINGS.affiliateTags,
+        ...(parsed.affiliateTags || {}),
+      },
+    };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function saveSettings(settings: SiteSettings): void {
+  writeStorageItem(SETTINGS_KEY, JSON.stringify(settings));
+  window.dispatchEvent(new Event('novapicks-storage-updated'));
+}
+
+export function getCustomerRequests(): CustomerRequest[] {
+  try {
+    const raw = readStorageItem(REQUESTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function addCustomerRequest(
+  req: Omit<CustomerRequest, 'id' | 'createdAt' | 'status'>
+): CustomerRequest {
+  const current = getCustomerRequests();
+  const newItem: CustomerRequest = {
+    ...req,
+    id: `req-${Date.now()}`,
+    createdAt: new Date().toISOString(),
+    status: 'pending',
+  };
+  current.unshift(newItem);
+  writeStorageItem(REQUESTS_KEY, JSON.stringify(current));
+  window.dispatchEvent(new Event('novapicks-storage-updated'));
+  return newItem;
+}
+
+export function updateCustomerRequestStatus(
+  id: string,
+  status: CustomerRequest['status']
+): CustomerRequest[] {
+  const updated = getCustomerRequests().map((r) => (r.id === id ? { ...r, status } : r));
+  writeStorageItem(REQUESTS_KEY, JSON.stringify(updated));
+  window.dispatchEvent(new Event('novapicks-storage-updated'));
+  return updated;
+}
+
+export function deleteCustomerRequest(id: string): CustomerRequest[] {
+  const filtered = getCustomerRequests().filter((r) => r.id !== id);
+  writeStorageItem(REQUESTS_KEY, JSON.stringify(filtered));
+  window.dispatchEvent(new Event('novapicks-storage-updated'));
+  return filtered;
+}
+
+export function getPublicFulfilledRequests(): PublicFulfilledRequest[] {
+  try {
+    const raw = readStorageItem(PUBLIC_REQUESTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function addPublicFulfilledRequest(
+  item: Omit<PublicFulfilledRequest, 'id' | 'fulfilledAt'>
+): PublicFulfilledRequest[] {
+  const current = getPublicFulfilledRequests();
+  const newEntry: PublicFulfilledRequest = {
+    ...item,
+    id: `pub-req-${Date.now()}`,
+    fulfilledAt: new Date().toISOString(),
+  };
+  current.unshift(newEntry);
+  writeStorageItem(PUBLIC_REQUESTS_KEY, JSON.stringify(current));
+  window.dispatchEvent(new Event('novapicks-storage-updated'));
+  return current;
+}
+
+export function deletePublicFulfilledRequest(id: string): PublicFulfilledRequest[] {
+  const filtered = getPublicFulfilledRequests().filter((item) => item.id !== id);
+  writeStorageItem(PUBLIC_REQUESTS_KEY, JSON.stringify(filtered));
+  window.dispatchEvent(new Event('novapicks-storage-updated'));
+  return filtered;
+}
+
+export function getWishlist(): string[] {
+  try {
+    const raw = readStorageItem(WISHLIST_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function toggleWishlist(productId: string): string[] {
+  const current = getWishlist();
+  const exists = current.includes(productId);
+  const updated = exists ? current.filter((id) => id !== productId) : [productId, ...current];
+  writeStorageItem(WISHLIST_KEY, JSON.stringify(updated));
+  window.dispatchEvent(new Event('novapicks-storage-updated'));
+  return updated;
+}
+
+export function getRecentlyViewed(): string[] {
+  try {
+    const raw = readStorageItem(RECENT_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function pushRecentlyViewed(productId: string): string[] {
+  const current = getRecentlyViewed().filter((id) => id !== productId);
+  const updated = [productId, ...current].slice(0, 8);
+  writeStorageItem(RECENT_KEY, JSON.stringify(updated));
+  return updated;
+}
+
+export function getSubscribers(): NewsletterSubscriber[] {
+  try {
+    const raw = readStorageItem(SUBSCRIBERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function addSubscriber(
+  email: string,
+  preferredCategory: CategoryId | 'all' = 'all'
+): NewsletterSubscriber[] {
+  const cleanEmail = email.trim().toLowerCase();
+  const current = getSubscribers();
+  if (current.some((s) => s.email === cleanEmail)) {
+    return current;
+  }
+  const updated: NewsletterSubscriber[] = [
+    {
+      id: `sub-${Date.now()}`,
+      email: cleanEmail,
+      preferredCategory,
+      subscribedAt: new Date().toISOString(),
+    },
+    ...current,
+  ];
+  writeStorageItem(SUBSCRIBERS_KEY, JSON.stringify(updated));
+  window.dispatchEvent(new Event('novapicks-storage-updated'));
+  return updated;
+}
+
+export function getStoredLanguage(): Language {
+  const saved = readStorageItem(LANGUAGE_KEY);
+  return saved === 'ar' ? 'ar' : 'en';
+}
+
+export function setStoredLanguage(lang: Language): void {
+  writeStorageItem(LANGUAGE_KEY, lang);
+}
+
+export function verifyAdminPassword(password: string): boolean {
+  const settings = getSettings();
+  const activePassword = settings.adminPassword?.trim() || DEFAULT_ADMIN_PASSWORD;
+  return password.trim() === activePassword;
+}
+
+export function isAdminAuthenticated(): boolean {
+  try {
+    return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setAdminAuthenticated(value: boolean): void {
+  try {
+    if (value) {
+      sessionStorage.setItem(ADMIN_SESSION_KEY, 'true');
+    } else {
+      sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    }
+  } catch {
+    // Ignore sessionStorage errors
+  }
+}
+
+export function buildAffiliateUrl(
+  store: StoreName,
+  rawUrl: string,
+  productNameEn: string,
+  settings: SiteSettings
+): string {
+  const trimmed = rawUrl.trim();
+  const tag = settings.affiliateTags[store]?.trim();
+
+  if (trimmed) {
+    try {
+      const parsed = new URL(trimmed);
+      if (tag) {
+        if (store === 'Amazon' && !parsed.searchParams.has('tag')) {
+          parsed.searchParams.set('tag', tag);
+        } else if (store === 'eBay' && !parsed.searchParams.has('campid')) {
+          parsed.searchParams.set('campid', tag);
+        } else if (store === 'AliExpress' && !parsed.searchParams.has('aff_fcid')) {
+          parsed.searchParams.set('aff_fcid', tag);
+
+        } else if (store === 'Temu' && !parsed.searchParams.has('_x_sessn_id')) {
+          parsed.searchParams.set('refer_page_name', tag);
+        } else if (store === 'Walmart' && !parsed.searchParams.has('athbdg')) {
+          parsed.searchParams.set('wmlspartner', tag);
+        }
+      }
+      return parsed.toString();
+    } catch {
+      return trimmed;
+    }
+  }
+
+  const query = encodeURIComponent(productNameEn);
+  switch (store) {
+    case 'Amazon':
+      return `https://www.amazon.com/s?k=${query}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}`;
+    case 'eBay':
+      return `https://www.ebay.com/sch/i.html?_nkw=${query}${tag ? `&campid=${encodeURIComponent(tag)}` : ''}`;
+    case 'AliExpress':
+      return `https://www.aliexpress.com/wholesale?SearchText=${query}${tag ? `&aff_fcid=${encodeURIComponent(tag)}` : ''}`;
+    case 'Temu':
+      return `https://www.temu.com/search_result.html?search_key=${query}`;
+    case 'Walmart':
+      return `https://www.walmart.com/search?q=${query}`;
+  }
+}
+
+export function exportBackupJson(): string {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    version: '2.1',
+    products: getProducts(),
+    settings: getSettings(),
+    requests: getCustomerRequests(),
+    publicFulfilledRequests: getPublicFulfilledRequests(),
+    subscribers: getSubscribers(),
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+export function importBackupJson(jsonText: string): {
+  ok: boolean;
+  message: string;
+} {
+  try {
+    const parsed = JSON.parse(jsonText);
+    if (!parsed || typeof parsed !== 'object') {
+      return { ok: false, message: 'Invalid JSON structure.' };
+    }
+    if (Array.isArray(parsed.products) && parsed.products.length > 0) {
+      saveProducts(parsed.products);
+    }
+    if (parsed.settings && typeof parsed.settings === 'object') {
+      saveSettings({
+        ...DEFAULT_SETTINGS,
+        ...parsed.settings,
+      });
+    }
+    if (Array.isArray(parsed.requests)) {
+      writeStorageItem(REQUESTS_KEY, JSON.stringify(parsed.requests));
+    }
+    if (Array.isArray(parsed.publicFulfilledRequests)) {
+      writeStorageItem(PUBLIC_REQUESTS_KEY, JSON.stringify(parsed.publicFulfilledRequests));
+    }
+    if (Array.isArray(parsed.subscribers)) {
+      writeStorageItem(SUBSCRIBERS_KEY, JSON.stringify(parsed.subscribers));
+    }
+    window.dispatchEvent(new Event('novapicks-storage-updated'));
+    return { ok: true, message: 'Backup restored successfully.' };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'Failed to parse backup file.',
+    };
+  }
+}
