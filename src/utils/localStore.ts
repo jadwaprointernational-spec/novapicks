@@ -21,6 +21,11 @@ export const LS_NEWSLETTER_KEY = 'novapicks_newsletter_subscribers';
 export const LS_ADMIN_PASS_KEY = 'novapicks_admin_password_hash';
 export const LS_ADMIN_SESSION_KEY = 'novapicks_admin_session';
 
+export const IDB_NAME = 'novapicks_db';
+export const IDB_VERSION = 1;
+export const IDB_STORE_NAME = 'catalog_store';
+export const IDB_CATALOG_KEY = 'novapicks_catalog_products';
+
 const VALID_CATEGORIES = new Set<CategoryId>([
   'smart-home',
   'kitchen',
@@ -196,33 +201,179 @@ function normalizeProduct(p: Partial<Product>): Product {
   };
 }
 
-export function loadLocalCatalog(): Product[] {
-  try {
-    const initialized = localStorage.getItem(LS_INIT_KEY) === 'true';
-    const raw = localStorage.getItem(LS_PRODUCTS_KEY);
+let idbPromise: Promise<IDBDatabase> | null = null;
 
-    if (initialized) {
-      const parsed = raw ? (JSON.parse(raw) as Partial<Product>[]) : [];
-      if (!Array.isArray(parsed)) return [];
-      const normalized = parsed.map(normalizeProduct);
-      return normalized;
-    }
-
-    localStorage.setItem(LS_INIT_KEY, 'true');
-    localStorage.setItem(LS_PRODUCTS_KEY, JSON.stringify(SEED_PRODUCTS));
-    return SEED_PRODUCTS;
-  } catch {
-    return SEED_PRODUCTS;
+function openCatalogDb(): Promise<IDBDatabase> {
+  if (typeof indexedDB === 'undefined') {
+    return Promise.reject(new Error('IndexedDB is unavailable in this browser.'));
   }
+  if (idbPromise) return idbPromise;
+
+  idbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(IDB_NAME, IDB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(IDB_STORE_NAME)) {
+        db.createObjectStore(IDB_STORE_NAME);
+      }
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        idbPromise = null;
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      idbPromise = null;
+      reject(request.error || new Error('Failed to open IndexedDB.'));
+    };
+  });
+
+  return idbPromise;
 }
 
-export function saveLocalCatalog(products: Product[]): void {
+async function readIdbCatalogRaw(): Promise<Partial<Product>[] | undefined> {
+  const db = await openCatalogDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE_NAME, 'readonly');
+    const store = tx.objectStore(IDB_STORE_NAME);
+    const req = store.get(IDB_CATALOG_KEY);
+    req.onsuccess = () => {
+      resolve(Array.isArray(req.result) ? (req.result as Partial<Product>[]) : undefined);
+    };
+    req.onerror = () => reject(req.error || new Error('Failed to read catalog from IndexedDB.'));
+  });
+}
+
+async function writeIdbCatalogRaw(products: Product[]): Promise<void> {
+  const db = await openCatalogDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+    const store = tx.objectStore(IDB_STORE_NAME);
+    store.put(products, IDB_CATALOG_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Failed to write catalog to IndexedDB.'));
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted.'));
+  });
+}
+
+export async function loadLocalCatalog(): Promise<Product[]> {
+  let idbRaw: Partial<Product>[] | undefined;
+  let idbAvailable = true;
+
+  try {
+    idbRaw = await readIdbCatalogRaw();
+  } catch {
+    idbAvailable = false;
+  }
+
+  let lsRawString: string | null = null;
+  let lsInitialized = false;
+  try {
+    lsInitialized = localStorage.getItem(LS_INIT_KEY) === 'true';
+    lsRawString = localStorage.getItem(LS_PRODUCTS_KEY);
+  } catch {
+    // ignore
+  }
+
+  // Auto-Migration: transfer any existing localStorage products to IndexedDB, then free localStorage
+  if (lsRawString !== null) {
+    let lsProducts: Product[] = [];
+    try {
+      const parsed = JSON.parse(lsRawString) as Partial<Product>[];
+      if (Array.isArray(parsed)) {
+        lsProducts = parsed.map(normalizeProduct);
+      }
+    } catch {
+      lsProducts = [];
+    }
+
+    if (idbAvailable) {
+      if (idbRaw === undefined) {
+        await writeIdbCatalogRaw(lsProducts);
+        try {
+          localStorage.setItem(LS_INIT_KEY, 'true');
+          localStorage.removeItem(LS_PRODUCTS_KEY);
+        } catch {
+          // ignore
+        }
+        return lsProducts;
+      }
+
+      const idbProducts = idbRaw.map(normalizeProduct);
+      if (lsProducts.length > 0 && idbProducts.length === 0) {
+        await writeIdbCatalogRaw(lsProducts);
+        try {
+          localStorage.setItem(LS_INIT_KEY, 'true');
+          localStorage.removeItem(LS_PRODUCTS_KEY);
+        } catch {
+          // ignore
+        }
+        return lsProducts;
+      }
+
+      const seenIds = new Set(idbProducts.map((p) => p.id));
+      const missingFromIdb = lsProducts.filter((p) => !seenIds.has(p.id));
+      const merged = missingFromIdb.length > 0 ? [...idbProducts, ...missingFromIdb] : idbProducts;
+      if (missingFromIdb.length > 0) {
+        await writeIdbCatalogRaw(merged);
+      }
+      try {
+        localStorage.setItem(LS_INIT_KEY, 'true');
+        localStorage.removeItem(LS_PRODUCTS_KEY);
+      } catch {
+        // ignore
+      }
+      return merged;
+    }
+
+    return lsProducts;
+  }
+
+  if (idbAvailable && idbRaw !== undefined) {
+    return idbRaw.map(normalizeProduct);
+  }
+
+  if (lsInitialized) {
+    if (idbAvailable) {
+      try {
+        await writeIdbCatalogRaw([]);
+      } catch {
+        // ignore
+      }
+    }
+    return [];
+  }
+
+  if (idbAvailable) {
+    try {
+      await writeIdbCatalogRaw(SEED_PRODUCTS);
+    } catch {
+      // ignore
+    }
+  }
   try {
     localStorage.setItem(LS_INIT_KEY, 'true');
-    localStorage.setItem(LS_PRODUCTS_KEY, JSON.stringify(products));
+  } catch {
+    // ignore
+  }
+  return SEED_PRODUCTS;
+}
+
+export async function saveLocalCatalog(products: Product[]): Promise<void> {
+  try {
+    await writeIdbCatalogRaw(products);
+    try {
+      localStorage.setItem(LS_INIT_KEY, 'true');
+      localStorage.removeItem(LS_PRODUCTS_KEY);
+    } catch {
+      // ignore tiny flag write issues
+    }
   } catch (err) {
     throw new Error(
-      err instanceof Error ? err.message : 'Browser storage limit exceeded while saving catalog.'
+      err instanceof Error ? err.message : 'IndexedDB storage error while saving catalog.'
     );
   }
 }
@@ -260,8 +411,8 @@ export interface ProductSaveInput {
   isEditorsChoice: boolean;
 }
 
-export function createLocalProduct(input: ProductSaveInput): Product[] {
-  const current = loadLocalCatalog();
+export async function createLocalProduct(input: ProductSaveInput): Promise<Product[]> {
+  const current = await loadLocalCatalog();
   const storeOffers = parseStoreOffers(input.storeOffers);
   if (!input.nameEn.trim() || !VALID_CATEGORIES.has(input.category) || storeOffers.length === 0) {
     throw new Error('Please provide a valid product name, category, and at least one store offer.');
@@ -338,12 +489,12 @@ export function createLocalProduct(input: ProductSaveInput): Product[] {
   };
 
   const next = [newProduct, ...baseProducts];
-  saveLocalCatalog(next);
+  await saveLocalCatalog(next);
   return next;
 }
 
-export function updateLocalProduct(id: string, input: Partial<ProductSaveInput>): Product[] {
-  const current = loadLocalCatalog();
+export async function updateLocalProduct(id: string, input: Partial<ProductSaveInput>): Promise<Product[]> {
+  const current = await loadLocalCatalog();
   const idx = current.findIndex((p) => p.id === id);
   if (idx === -1) return current;
 
@@ -453,20 +604,26 @@ export function updateLocalProduct(id: string, input: Partial<ProductSaveInput>)
   };
 
   baseProducts[idx] = updated;
-  saveLocalCatalog(baseProducts);
+  await saveLocalCatalog(baseProducts);
   return baseProducts;
 }
 
-export function deleteLocalProduct(id: string): Product[] {
-  const current = loadLocalCatalog();
+export async function deleteLocalProduct(id: string): Promise<Product[]> {
+  const current = await loadLocalCatalog();
   const next = current.filter((p) => p.id !== id);
-  saveLocalCatalog(next);
+  await saveLocalCatalog(next);
   return next;
 }
 
-export function clearAllLocalProducts(): Product[] {
-  saveLocalCatalog([]);
+export async function clearAllLocalProducts(): Promise<Product[]> {
+  await saveLocalCatalog([]);
   return [];
+}
+
+export async function importLocalCatalogBackup(rawItems: Partial<Product>[]): Promise<Product[]> {
+  const normalized = rawItems.map(normalizeProduct);
+  await saveLocalCatalog(normalized);
+  return normalized;
 }
 
 /* ---------------- Settings ---------------- */
@@ -773,11 +930,11 @@ export async function compressImageToDataUrl(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 
-  if (file.type === 'image/gif' || file.size <= 180 * 1024) {
+  if (file.type === 'image/gif') {
     return rawDataUrl;
   }
 
-  // Resize large photos cleanly in browser so localStorage never overflows
+  // Compress uploaded photos via HTML5 Canvas (max width 800px, quality 0.75 WebP/JPEG)
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const image = new Image();
@@ -786,8 +943,8 @@ export async function compressImageToDataUrl(file: File): Promise<string> {
       image.src = rawDataUrl;
     });
 
-    const maxDim = 960;
-    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const MAX_WIDTH = 800;
+    const scale = img.width > MAX_WIDTH ? MAX_WIDTH / img.width : 1;
     const width = Math.max(1, Math.round(img.width * scale));
     const height = Math.max(1, Math.round(img.height * scale));
 
@@ -798,11 +955,11 @@ export async function compressImageToDataUrl(file: File): Promise<string> {
     if (!ctx) return rawDataUrl;
     ctx.drawImage(img, 0, 0, width, height);
 
-    const compressed = canvas.toDataURL('image/webp', 0.82);
+    const compressed = canvas.toDataURL('image/webp', 0.75);
     if (compressed.startsWith('data:image/webp')) {
       return compressed;
     }
-    return canvas.toDataURL('image/jpeg', 0.82);
+    return canvas.toDataURL('image/jpeg', 0.75);
   } catch {
     return rawDataUrl;
   }
