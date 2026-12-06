@@ -197,7 +197,7 @@ export async function initStorage(): Promise<void> {
         }
       } catch {
     
-
+        } 
     isInitialized = true;
   })();
 
