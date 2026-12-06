@@ -196,7 +196,7 @@ export async function initStorage(): Promise<void> {
           importBackupJson(backupText);
         }
       } catch {
-    
+    } 
         } 
     isInitialized = true;
   })();
