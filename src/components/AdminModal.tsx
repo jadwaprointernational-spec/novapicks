@@ -45,6 +45,7 @@ import {
   deleteLocalProduct,
   deleteLocalSubscriber,
   fulfillLocalCustomerRequest,
+  importLocalCatalogBackup,
   isLocalAdminConfigured,
   isLocalAdminUnlocked,
   loadLocalRequests,
@@ -179,6 +180,10 @@ export function AdminModal({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [clearingAll, setClearingAll] = useState(false);
+  const [importingBackup, setImportingBackup] = useState(false);
+  const [backupFeedback, setBackupFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(
+    null
+  );
 
   const [aiQuery, setAiQuery] = useState('');
   const [aiPromptCopied, setAiPromptCopied] = useState(false);
@@ -473,8 +478,8 @@ export function AdminModal({
     try {
       const isEdit = Boolean(form.id);
       const nextProducts = isEdit
-        ? updateLocalProduct(form.id!, payload)
-        : createLocalProduct(payload);
+        ? await updateLocalProduct(form.id!, payload)
+        : await createLocalProduct(payload);
 
       onCatalogUpdated(nextProducts);
       setForm(createEmptyForm());
@@ -591,23 +596,23 @@ export function AdminModal({
     });
   };
 
-  const handleQuickToggle = (
+  const handleQuickToggle = async (
     product: Product,
     field: 'isProductOfTheDay' | 'isWeeklyTrend' | 'isEditorsChoice'
   ) => {
     if (!token) return;
     try {
-      const nextProducts = updateLocalProduct(product.id, { [field]: !product[field] });
+      const nextProducts = await updateLocalProduct(product.id, { [field]: !product[field] });
       onCatalogUpdated(nextProducts);
     } catch {
       // ignore
     }
   };
 
-  const handleDeleteProduct = (id: string) => {
+  const handleDeleteProduct = async (id: string) => {
     if (!token) return;
     try {
-      const nextProducts = deleteLocalProduct(id);
+      const nextProducts = await deleteLocalProduct(id);
       onCatalogUpdated(nextProducts);
       setConfirmDeleteId(null);
     } catch {
@@ -615,16 +620,106 @@ export function AdminModal({
     }
   };
 
-  const handleClearAllProducts = () => {
+  const handleClearAllProducts = async () => {
     if (!token) return;
     setClearingAll(true);
     try {
-      const nextProducts = clearAllLocalProducts();
+      const nextProducts = await clearAllLocalProducts();
       onCatalogUpdated(nextProducts);
       setConfirmClearAll(false);
       setConfirmDeleteId(null);
+      setBackupFeedback({
+        type: 'ok',
+        msg: lang === 'ar' ? 'تم مسح جميع المنتجات من المتجر.' : 'All catalog products cleared.',
+      });
     } finally {
       setClearingAll(false);
+    }
+  };
+
+  const handleExportBackup = () => {
+    if (!token) return;
+    try {
+      const payload = {
+        app: 'NovaPicks',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        count: products.length,
+        products,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: 'application/json;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `novapicks-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setBackupFeedback({
+        type: 'ok',
+        msg:
+          lang === 'ar'
+            ? `✓ تم تصدير ${products.length} منتجاً وصورهم بنجاح في ملف JSON احتياطي.`
+            : `✓ Exported ${products.length} products and images to JSON backup.`,
+      });
+    } catch {
+      setBackupFeedback({
+        type: 'err',
+        msg: lang === 'ar' ? 'تعذر تصدير النسخة الاحتياطية.' : 'Failed to export backup file.',
+      });
+    }
+  };
+
+  const handleImportBackup = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !token) return;
+
+    setImportingBackup(true);
+    setBackupFeedback(null);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as unknown;
+      const items = Array.isArray(parsed)
+        ? parsed
+        : parsed &&
+            typeof parsed === 'object' &&
+            Array.isArray((parsed as { products?: unknown }).products)
+          ? (parsed as { products: unknown[] }).products
+          : null;
+
+      if (!items || items.some((item) => !item || typeof item !== 'object')) {
+        throw new Error(
+          lang === 'ar'
+            ? 'ملف النسخة الاحتياطية غير صالح. يرجى اختيار ملف JSON صحيح خاص بمتجر NovaPicks.'
+            : 'Invalid backup file. Please select a valid NovaPicks JSON backup file.'
+        );
+      }
+
+      const restored = await importLocalCatalogBackup(items as Partial<Product>[]);
+      onCatalogUpdated(restored);
+      setBackupFeedback({
+        type: 'ok',
+        msg:
+          lang === 'ar'
+            ? `✓ تمت استعادة ${restored.length} منتجاً وصورهم بنجاح وحفظهم في IndexedDB.`
+            : `✓ Restored ${restored.length} products & images into IndexedDB.`,
+      });
+    } catch (err) {
+      setBackupFeedback({
+        type: 'err',
+        msg:
+          err instanceof Error
+            ? err.message
+            : lang === 'ar'
+              ? 'فشل استيراد ملف النسخة الاحتياطية.'
+              : 'Failed to import backup file.',
+      });
+    } finally {
+      setImportingBackup(false);
     }
   };
 
@@ -1616,49 +1711,85 @@ export function AdminModal({
               {/* TAB 2: Manage Catalog */}
               {tab === 'manage' && (
                 <div className="space-y-4">
-                  {products.length > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#D4AF37]/20">
+                  <div className="space-y-3 pb-3 border-b border-[#D4AF37]/20">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <p className="text-xs text-slate-300">
                         {lang === 'ar'
-                          ? 'أدر المنتجات الحالية أو امسح المنتجات التجريبية دفعة واحدة.'
-                          : 'Manage existing items or clear all demo products in one click.'}
+                          ? 'أدر المنتجات الحالية، صدّر/استورد نسخة احتياطية JSON، أو امسح المنتجات التجريبية دفعة واحدة.'
+                          : 'Manage existing items, export/import JSON backups, or clear all demo products in one click.'}
                       </p>
-                      {confirmClearAll ? (
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={clearingAll}
-                            onClick={handleClearAllProducts}
-                            className="h-8 px-3 rounded-lg bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-                          >
-                            {clearingAll
-                              ? '...'
-                              : lang === 'ar'
-                                ? 'تأكيد مسح الكل'
-                                : 'Confirm Clear All'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmClearAll(false)}
-                            className="h-8 px-3 rounded-lg bg-[#070E22] border border-slate-700 text-slate-200 text-xs font-semibold cursor-pointer"
-                          >
-                            {lang === 'ar' ? 'إلغاء' : 'Cancel'}
-                          </button>
-                        </div>
-                      ) : (
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setConfirmClearAll(true)}
-                          className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-[#EF4444]/40 bg-red-950/50 hover:bg-red-950/80 text-red-300 text-xs font-bold cursor-pointer transition-colors"
+                          onClick={handleExportBackup}
+                          className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#050A18] text-xs font-bold cursor-pointer transition-colors"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>
-                            {lang === 'ar' ? 'مسح الكل (Clear All)' : 'Clear All Demo Products'}
-                          </span>
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Export Backup</span>
                         </button>
-                      )}
+
+                        <label className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold cursor-pointer transition-colors">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{importingBackup ? '...' : 'Import Backup'}</span>
+                          <input
+                            type="file"
+                            accept="application/json,.json"
+                            onChange={handleImportBackup}
+                            disabled={importingBackup}
+                            className="hidden"
+                          />
+                        </label>
+
+                        {products.length > 0 &&
+                          (confirmClearAll ? (
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={clearingAll}
+                                onClick={handleClearAllProducts}
+                                className="h-8 px-3 rounded-lg bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                              >
+                                {clearingAll
+                                  ? '...'
+                                  : lang === 'ar'
+                                    ? 'تأكيد مسح الكل'
+                                    : 'Confirm Clear All'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmClearAll(false)}
+                                className="h-8 px-3 rounded-lg bg-[#070E22] border border-slate-700 text-slate-200 text-xs font-semibold cursor-pointer"
+                              >
+                                {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmClearAll(true)}
+                              className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-[#EF4444]/40 bg-red-950/50 hover:bg-red-950/80 text-red-300 text-xs font-bold cursor-pointer transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>
+                                {lang === 'ar' ? 'مسح الكل (Clear All)' : 'Clear All Demo Products'}
+                              </span>
+                            </button>
+                          ))}
+                      </div>
                     </div>
-                  )}
+
+                    {backupFeedback && (
+                      <p
+                        className={`text-xs font-medium rounded-lg px-3 py-2 border ${
+                          backupFeedback.type === 'ok'
+                            ? 'bg-emerald-950/60 text-[#10B981] border-[#10B981]/40'
+                            : 'bg-red-950/60 text-red-300 border-red-500/40'
+                        }`}
+                      >
+                        {backupFeedback.msg}
+                      </p>
+                    )}
+                  </div>
 
                   {products.length === 0 ? (
                     <div className="py-10 text-center border border-dashed border-[#D4AF37]/30 rounded-xl bg-[#070E22]/50">
