@@ -180,7 +180,7 @@ export async function initStorage(): Promise<void> {
     if (existingProductsRaw) {
       try {
         const parsed = JSON.parse(existingProductsRaw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed) && parsed.length > 20) {
           hasValidProducts = true;
         }
       } catch {
