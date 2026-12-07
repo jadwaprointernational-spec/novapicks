@@ -168,3 +168,6 @@ export const CURRENCY_RATES: Record<Currency, { symbol: string; rate: number; co
   EUR: { symbol: '€', rate: 0.92, code: 'EUR' },
   AED: { symbol: 'AED ', rate: 3.67, code: 'AED' },
 };
+
+export const PUBLIC_CATALOG_JSON_URL = '/json.txt';
+export const MIN_AUTO_IMPORT_PRODUCTS = 10;
