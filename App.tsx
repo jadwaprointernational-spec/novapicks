@@ -1984,25 +1984,78 @@ function openCatalogDb(): Promise<IDBDatabase> {
 async function readIdbCatalogRaw(): Promise<Partial<Product>[] | undefined> {
   const db = await openCatalogDb();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE_NAME, 'readonly');
-    const store = tx.objectStore(IDB_STORE_NAME);
-    const req = store.get(IDB_CATALOG_KEY);
-    req.onsuccess = () => {
-      resolve(Array.isArray(req.result) ? (req.result as Partial<Product>[]) : undefined);
-    };
-    req.onerror = () => reject(req.error || new Error('Failed to read catalog from IndexedDB.'));
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error('IndexedDB read timed out.'));
+      }
+    }, 1500);
+    try {
+      const tx = db.transaction(IDB_STORE_NAME, 'readonly');
+      const store = tx.objectStore(IDB_STORE_NAME);
+      const req = store.get(IDB_CATALOG_KEY);
+      req.onsuccess = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(Array.isArray(req.result) ? (req.result as Partial<Product>[]) : undefined);
+      };
+      req.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(req.error || new Error('Failed to read catalog from IndexedDB.'));
+      };
+    } catch (e) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error('IndexedDB read failed.'));
+      }
+    }
   });
 }
 
 async function writeIdbCatalogRaw(products: Product[]): Promise<void> {
   const db = await openCatalogDb();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
-    const store = tx.objectStore(IDB_STORE_NAME);
-    store.put(products, IDB_CATALOG_KEY);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error || new Error('Failed to write catalog to IndexedDB.'));
-    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted.'));
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error('IndexedDB write timed out.'));
+      }
+    }, 1500);
+    try {
+      const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(IDB_STORE_NAME);
+      store.put(products, IDB_CATALOG_KEY);
+      tx.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      tx.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(tx.error || new Error('Failed to write catalog to IndexedDB.'));
+      };
+      tx.onabort = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(tx.error || new Error('IndexedDB transaction aborted.'));
+      };
+    } catch (e) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error('IndexedDB write failed.'));
+      }
+    }
   });
 }
 
@@ -2098,46 +2151,16 @@ async function readCurrentStoredCatalog(): Promise<{
 }
 
 export async function loadLocalCatalog(): Promise<Product[]> {
-  const { products: stored, idbAvailable, clearedByOwner } = await readCurrentStoredCatalog();
+  const { products: stored, clearedByOwner } = await readCurrentStoredCatalog();
 
   if (clearedByOwner && stored !== null && stored.length === 0) {
     return [];
   }
 
-  // Always check /json.txt so old caches (e.g. 6 SEED_PRODUCTS) or outdated catalogs
-  // automatically upgrade to the full /json.txt catalog without clearing browser storage.
+  // Always check /json.txt directly in RAM without persisting the 5.5MB file to IndexedDB/localStorage
   const remote = await fetchPublicBackupPayload(AUTO_BACKUP_URL);
   if (remote && remote.products.length > 0) {
-    const localCount = stored ? stored.length : 0;
-    const localMaxMs = stored ? getMaxUpdatedMs(stored) : 0;
-    const remoteSig =
-      remote.exportedAt || `${remote.products.length}:${remote.maxUpdatedMs}`;
-
-    let lastSyncSig: string | null = null;
-    try {
-      lastSyncSig = localStorage.getItem(LS_REMOTE_SYNC_KEY);
-    } catch {
-      // ignore
-    }
-
-    const hasMoreProducts = remote.products.length > localCount;
-    const hasNewerUpdate = remoteSig !== lastSyncSig && remote.maxUpdatedMs > localMaxMs;
-
-    if (localCount === 0 || hasMoreProducts || hasNewerUpdate) {
-      if (idbAvailable) {
-        try {
-          await writeIdbCatalogRaw(remote.products);
-        } catch {
-          // ignore
-        }
-      }
-      try {
-        localStorage.setItem(LS_INIT_KEY, 'true');
-        localStorage.setItem(LS_REMOTE_SYNC_KEY, remoteSig);
-        localStorage.removeItem(LS_CLEARED_KEY);
-      } catch {
-        // ignore
-      }
+    if (!stored || remote.products.length >= stored.length) {
       return remote.products;
     }
   }
@@ -2146,19 +2169,6 @@ export async function loadLocalCatalog(): Promise<Product[]> {
     return stored;
   }
 
-  // Fallback to SEED_PRODUCTS only if /json.txt could not be reached
-  if (idbAvailable) {
-    try {
-      await writeIdbCatalogRaw(SEED_PRODUCTS);
-    } catch {
-      // ignore
-    }
-  }
-  try {
-    localStorage.setItem(LS_INIT_KEY, 'true');
-  } catch {
-    // ignore
-  }
   return SEED_PRODUCTS;
 }
 
@@ -2534,13 +2544,6 @@ export async function fetchAndImportAutoBackup(
 ): Promise<Product[] | null> {
   const normalized = await fetchPublicBackupCatalog(url);
   if (!normalized || normalized.length === 0) return null;
-
-  try {
-    await saveLocalCatalog(normalized);
-  } catch {
-    // In restricted in-app WebViews (e.g. Instagram/TikTok), still return normalized
-    // products so the UI updates immediately even if persistent writes are blocked.
-  }
   return normalized;
 }
 
@@ -7528,21 +7531,15 @@ export default function App() {
         if (storedState.products && storedState.products.length > 0) {
           setProducts(storedState.products);
         }
-      } catch {
-        // Ignore storage errors in Incognito/restricted WebViews; SEED_PRODUCTS stays visible
+      } catch (e) {
+        // Ignore storage errors in Safari Private / Incognito; SEED_PRODUCTS stays visible
+        console.warn(e);
       }
     };
 
     const loadFromPublicJson = async () => {
       try {
-        const url = '/json.txt?t=' + Date.now();
-        let response: globalThis.Response;
-        try {
-          response = await fetch(url, { cache: 'no-store' });
-        } catch {
-          response = await fetch(url);
-        }
-
+        const response = await fetch('/json.txt');
         if (response.ok) {
           const rawText = await response.text();
           const trimmed = rawText.replace(/^\uFEFF/, '').trim();
@@ -7555,43 +7552,40 @@ export default function App() {
                 : null;
 
             if (extracted && extracted.length > 0) {
-              const normalized: Product[] = [];
+              const loadedProducts: Product[] = [];
               for (const item of extracted) {
                 if (!item || typeof item !== 'object') continue;
                 try {
-                  normalized.push(normalizeProduct(item as Partial<Product>));
+                  loadedProducts.push(normalizeProduct(item as Partial<Product>));
                 } catch {
                   // skip malformed single item without breaking the full catalog
                 }
               }
 
-              if (normalized.length > 0) {
+              if (loadedProducts.length > 0) {
+                // Keep loaded /json.txt products purely in RAM (never save 5.5MB to localStorage or IndexedDB)
                 remoteApplied = true;
                 if (active) {
-                  setProducts(normalized);
-                }
-                try {
-                  await saveLocalCatalog(normalized);
-                } catch {
-                  // Restricted Incognito/WebView: keep live React state updated even if disk write fails
+                  setProducts(loadedProducts);
                 }
                 return;
               }
             }
           }
         }
-      } catch {
-        // Network or JSON parse failure; fall back cleanly below
+      } catch (e) {
+        console.warn(e);
       }
 
-      // Fallback to local catalog / secondary backup / SEED_PRODUCTS if /json.txt is unavailable
+      // Fallback to local catalog / SEED_PRODUCTS if /json.txt is unavailable
       try {
         const catalog = await loadLocalCatalog();
         if (active && !remoteApplied && catalog.length > 0) {
           setProducts(catalog);
         }
-      } catch {
+      } catch (e) {
         // Keep SEED_PRODUCTS visible so the storefront is never blank
+        console.warn(e);
       }
     };
 
