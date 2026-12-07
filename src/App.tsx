@@ -1984,25 +1984,78 @@ function openCatalogDb(): Promise<IDBDatabase> {
 async function readIdbCatalogRaw(): Promise<Partial<Product>[] | undefined> {
   const db = await openCatalogDb();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE_NAME, 'readonly');
-    const store = tx.objectStore(IDB_STORE_NAME);
-    const req = store.get(IDB_CATALOG_KEY);
-    req.onsuccess = () => {
-      resolve(Array.isArray(req.result) ? (req.result as Partial<Product>[]) : undefined);
-    };
-    req.onerror = () => reject(req.error || new Error('Failed to read catalog from IndexedDB.'));
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error('IndexedDB read timed out.'));
+      }
+    }, 1500);
+    try {
+      const tx = db.transaction(IDB_STORE_NAME, 'readonly');
+      const store = tx.objectStore(IDB_STORE_NAME);
+      const req = store.get(IDB_CATALOG_KEY);
+      req.onsuccess = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(Array.isArray(req.result) ? (req.result as Partial<Product>[]) : undefined);
+      };
+      req.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(req.error || new Error('Failed to read catalog from IndexedDB.'));
+      };
+    } catch (e) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error('IndexedDB read failed.'));
+      }
+    }
   });
 }
 
 async function writeIdbCatalogRaw(products: Product[]): Promise<void> {
   const db = await openCatalogDb();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
-    const store = tx.objectStore(IDB_STORE_NAME);
-    store.put(products, IDB_CATALOG_KEY);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error || new Error('Failed to write catalog to IndexedDB.'));
-    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted.'));
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error('IndexedDB write timed out.'));
+      }
+    }, 1500);
+    try {
+      const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(IDB_STORE_NAME);
+      store.put(products, IDB_CATALOG_KEY);
+      tx.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      tx.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(tx.error || new Error('Failed to write catalog to IndexedDB.'));
+      };
+      tx.onabort = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(tx.error || new Error('IndexedDB transaction aborted.'));
+      };
+    } catch (e) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error('IndexedDB write failed.'));
+      }
+    }
   });
 }
 
@@ -2537,9 +2590,9 @@ export async function fetchAndImportAutoBackup(
 
   try {
     await saveLocalCatalog(normalized);
-  } catch {
-    // In restricted in-app WebViews (e.g. Instagram/TikTok), still return normalized
-    // products so the UI updates immediately even if persistent writes are blocked.
+  } catch (e) {
+    // In Safari Private / Incognito / WebViews, keep live products without halting
+    console.warn(e);
   }
   return normalized;
 }
@@ -7528,8 +7581,9 @@ export default function App() {
         if (storedState.products && storedState.products.length > 0) {
           setProducts(storedState.products);
         }
-      } catch {
-        // Ignore storage errors in Incognito/restricted WebViews; SEED_PRODUCTS stays visible
+      } catch (e) {
+        // Ignore storage errors in Safari Private / Incognito; SEED_PRODUCTS stays visible
+        console.warn(e);
       }
     };
 
@@ -7555,33 +7609,38 @@ export default function App() {
                 : null;
 
             if (extracted && extracted.length > 0) {
-              const normalized: Product[] = [];
+              const loadedProducts: Product[] = [];
               for (const item of extracted) {
                 if (!item || typeof item !== 'object') continue;
                 try {
-                  normalized.push(normalizeProduct(item as Partial<Product>));
+                  loadedProducts.push(normalizeProduct(item as Partial<Product>));
                 } catch {
                   // skip malformed single item without breaking the full catalog
                 }
               }
 
-              if (normalized.length > 0) {
+              if (loadedProducts.length > 0) {
+                // 1. Update UI state IMMEDIATELY before any database/storage operation
                 remoteApplied = true;
                 if (active) {
-                  setProducts(normalized);
+                  setProducts(loadedProducts);
                 }
-                try {
-                  await saveLocalCatalog(normalized);
-                } catch {
-                  // Restricted Incognito/WebView: keep live React state updated even if disk write fails
-                }
+
+                // 2. Persist independently so Safari/Incognito IndexedDB rejection never blocks rendering
+                void (async () => {
+                  try {
+                    await saveLocalCatalog(loadedProducts);
+                  } catch (e) {
+                    console.warn(e);
+                  }
+                })();
                 return;
               }
             }
           }
         }
-      } catch {
-        // Network or JSON parse failure; fall back cleanly below
+      } catch (e) {
+        console.warn(e);
       }
 
       // Fallback to local catalog / secondary backup / SEED_PRODUCTS if /json.txt is unavailable
@@ -7590,8 +7649,9 @@ export default function App() {
         if (active && !remoteApplied && catalog.length > 0) {
           setProducts(catalog);
         }
-      } catch {
+      } catch (e) {
         // Keep SEED_PRODUCTS visible so the storefront is never blank
+        console.warn(e);
       }
     };
 
