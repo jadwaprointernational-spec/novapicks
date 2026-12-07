@@ -2151,46 +2151,16 @@ async function readCurrentStoredCatalog(): Promise<{
 }
 
 export async function loadLocalCatalog(): Promise<Product[]> {
-  const { products: stored, idbAvailable, clearedByOwner } = await readCurrentStoredCatalog();
+  const { products: stored, clearedByOwner } = await readCurrentStoredCatalog();
 
   if (clearedByOwner && stored !== null && stored.length === 0) {
     return [];
   }
 
-  // Always check /json.txt so old caches (e.g. 6 SEED_PRODUCTS) or outdated catalogs
-  // automatically upgrade to the full /json.txt catalog without clearing browser storage.
+  // Always check /json.txt directly in RAM without persisting the 5.5MB file to IndexedDB/localStorage
   const remote = await fetchPublicBackupPayload(AUTO_BACKUP_URL);
   if (remote && remote.products.length > 0) {
-    const localCount = stored ? stored.length : 0;
-    const localMaxMs = stored ? getMaxUpdatedMs(stored) : 0;
-    const remoteSig =
-      remote.exportedAt || `${remote.products.length}:${remote.maxUpdatedMs}`;
-
-    let lastSyncSig: string | null = null;
-    try {
-      lastSyncSig = localStorage.getItem(LS_REMOTE_SYNC_KEY);
-    } catch {
-      // ignore
-    }
-
-    const hasMoreProducts = remote.products.length > localCount;
-    const hasNewerUpdate = remoteSig !== lastSyncSig && remote.maxUpdatedMs > localMaxMs;
-
-    if (localCount === 0 || hasMoreProducts || hasNewerUpdate) {
-      if (idbAvailable) {
-        try {
-          await writeIdbCatalogRaw(remote.products);
-        } catch {
-          // ignore
-        }
-      }
-      try {
-        localStorage.setItem(LS_INIT_KEY, 'true');
-        localStorage.setItem(LS_REMOTE_SYNC_KEY, remoteSig);
-        localStorage.removeItem(LS_CLEARED_KEY);
-      } catch {
-        // ignore
-      }
+    if (!stored || remote.products.length >= stored.length) {
       return remote.products;
     }
   }
@@ -2199,19 +2169,6 @@ export async function loadLocalCatalog(): Promise<Product[]> {
     return stored;
   }
 
-  // Fallback to SEED_PRODUCTS only if /json.txt could not be reached
-  if (idbAvailable) {
-    try {
-      await writeIdbCatalogRaw(SEED_PRODUCTS);
-    } catch {
-      // ignore
-    }
-  }
-  try {
-    localStorage.setItem(LS_INIT_KEY, 'true');
-  } catch {
-    // ignore
-  }
   return SEED_PRODUCTS;
 }
 
@@ -2587,13 +2544,6 @@ export async function fetchAndImportAutoBackup(
 ): Promise<Product[] | null> {
   const normalized = await fetchPublicBackupCatalog(url);
   if (!normalized || normalized.length === 0) return null;
-
-  try {
-    await saveLocalCatalog(normalized);
-  } catch (e) {
-    // In Safari Private / Incognito / WebViews, keep live products without halting
-    console.warn(e);
-  }
   return normalized;
 }
 
@@ -7589,14 +7539,7 @@ export default function App() {
 
     const loadFromPublicJson = async () => {
       try {
-        const url = '/json.txt?t=' + Date.now();
-        let response: globalThis.Response;
-        try {
-          response = await fetch(url, { cache: 'no-store' });
-        } catch {
-          response = await fetch(url);
-        }
-
+        const response = await fetch('/json.txt');
         if (response.ok) {
           const rawText = await response.text();
           const trimmed = rawText.replace(/^\uFEFF/, '').trim();
@@ -7620,20 +7563,11 @@ export default function App() {
               }
 
               if (loadedProducts.length > 0) {
-                // 1. Update UI state IMMEDIATELY before any database/storage operation
+                // Keep loaded /json.txt products purely in RAM (never save 5.5MB to localStorage or IndexedDB)
                 remoteApplied = true;
                 if (active) {
                   setProducts(loadedProducts);
                 }
-
-                // 2. Persist independently so Safari/Incognito IndexedDB rejection never blocks rendering
-                void (async () => {
-                  try {
-                    await saveLocalCatalog(loadedProducts);
-                  } catch (e) {
-                    console.warn(e);
-                  }
-                })();
                 return;
               }
             }
@@ -7643,7 +7577,7 @@ export default function App() {
         console.warn(e);
       }
 
-      // Fallback to local catalog / secondary backup / SEED_PRODUCTS if /json.txt is unavailable
+      // Fallback to local catalog / SEED_PRODUCTS if /json.txt is unavailable
       try {
         const catalog = await loadLocalCatalog();
         if (active && !remoteApplied && catalog.length > 0) {
