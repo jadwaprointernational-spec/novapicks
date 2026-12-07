@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, SEED_PRODUCTS } from '../data/seedCatalog';
+import { DEFAULT_SETTINGS, SEED_PRODUCTS } from '../data/seedCatalog.ts';
 import {
   GLOBAL_STORES,
   type CategoryId,
@@ -11,717 +11,997 @@ import {
   type StoreOffer,
   type NewsletterSubscriber,
 } from '../types/store.ts';
-import { ensureProductSeo } from './seo.ts';
 
-const DB_NAME = 'novapicks_db_v1';
-const DB_VERSION = 1;
-const STORE_KV = 'kv_store';
+export const LS_INIT_KEY = 'hasInitializedCatalog';
+export const LS_PRODUCTS_KEY = 'novapicks_catalog_products';
+export const LS_WISHLIST_KEY = 'novapicks_wishlist';
+export const LS_SETTINGS_KEY = 'novapicks_site_settings';
+export const LS_REQUESTS_KEY = 'novapicks_customer_requests';
+export const LS_NEWSLETTER_KEY = 'novapicks_newsletter_subscribers';
+export const LS_ADMIN_PASS_KEY = 'novapicks_admin_password_hash';
+export const LS_ADMIN_SESSION_KEY = 'novapicks_admin_session';
 
-const PRODUCTS_KEY = 'novapicks_products_v2';
-const REQUESTS_KEY = 'novapicks_requests_v1';
-const PUBLIC_REQUESTS_KEY = 'novapicks_public_requests_v1';
-const SETTINGS_KEY = 'novapicks_settings_v2';
-const SUBSCRIBERS_KEY = 'novapicks_subscribers_v1';
-const WISHLIST_KEY = 'novapicks_wishlist_v1';
-const RECENT_KEY = 'novapicks_recent_v1';
-const LANGUAGE_KEY = 'novapicks_lang_v1';
-const ADMIN_SESSION_KEY = 'novapicks_admin_session_v1';
+export const IDB_NAME = 'novapicks_db';
+export const IDB_VERSION = 1;
+export const IDB_STORE_NAME = 'catalog_store';
+export const IDB_CATALOG_KEY = 'novapicks_catalog_products';
 
-const DEFAULT_ADMIN_PASSWORD =
-  (import.meta.env.VITE_ADMIN_PASSWORD as string | undefined)?.trim() || 'NovaPicks@2026';
+const VALID_CATEGORIES = new Set<CategoryId>([
+  'smart-home',
+  'kitchen',
+  'gardening',
+  'travel',
+  'smartphone',
+  'pets',
+]);
 
-let isInitialized = false;
-let initPromise: Promise<void> | null = null;
-const memoryCache = new Map<string, string>();
-let dbInstance: IDBDatabase | null = null;
+const VALID_STORES = new Set<StoreName>(GLOBAL_STORES);
 
-function openDatabase(): Promise<IDBDatabase> {
-  if (dbInstance) return Promise.resolve(dbInstance);
-  return new Promise((resolve, reject) => {
-    try {
-      const request = indexedDB.open(DB_NAME, DB_VERSION);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(STORE_KV)) {
-          db.createObjectStore(STORE_KV);
-        }
-      };
-      request.onsuccess = () => {
-        dbInstance = request.result;
-        resolve(dbInstance);
-      };
-      request.onerror = () => reject(request.error);
-    } catch (err) {
-      reject(err);
+export function slugify(text: string): string {
+  const base = text
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-');
+  return base || `item-${Date.now().toString(36)}`;
+}
+
+export function sanitizeSafeUrl(raw: unknown, allowRelativeAndDataImage = false): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+
+  if (allowRelativeAndDataImage) {
+    if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/src/assets/')) {
+      return trimmed;
     }
+    if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(trimmed)) {
+      return trimmed;
+    }
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+export function parseStoreOffers(rawOffers: unknown): StoreOffer[] {
+  if (!Array.isArray(rawOffers)) return [];
+  const offers: StoreOffer[] = [];
+  const seen = new Set<StoreName>();
+
+  for (const item of rawOffers) {
+    if (!item || typeof item !== 'object') continue;
+    const candidate = item as { storeName?: unknown; priceUsd?: unknown; affiliateUrl?: unknown };
+    const storeName = candidate.storeName as StoreName;
+    if (!VALID_STORES.has(storeName) || seen.has(storeName)) continue;
+
+    const price = Number(candidate.priceUsd);
+    const url = sanitizeSafeUrl(candidate.affiliateUrl, false);
+    if (!Number.isFinite(price) || price <= 0 || !url) continue;
+
+    seen.add(storeName);
+    offers.push({
+      storeName,
+      priceUsd: Number(price.toFixed(2)),
+      affiliateUrl: url,
+    });
+  }
+
+  return offers;
+}
+
+function parseStringList(raw: unknown, max = 6): string[] {
+  if (Array.isArray(raw)) {
+    return raw
+      .map((s) => (typeof s === 'string' ? s.trim() : ''))
+      .filter(Boolean)
+      .slice(0, max);
+  }
+  if (typeof raw === 'string') {
+    return raw
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, max);
+  }
+  return [];
+}
+
+function normalizeProduct(p: Partial<Product>): Product {
+  const seedMatch = p.id ? SEED_PRODUCTS.find((s) => s.id === p.id) : undefined;
+
+  const rawOffers: StoreOffer[] =
+    Array.isArray(p.storeOffers) && p.storeOffers.length > 0
+      ? p.storeOffers.filter((o) => VALID_STORES.has(o.storeName))
+      : seedMatch?.storeOffers && seedMatch.storeOffers.length > 0
+        ? seedMatch.storeOffers
+        : p.storeName && VALID_STORES.has(p.storeName) && p.priceUsd && p.affiliateUrl
+          ? [{ storeName: p.storeName, priceUsd: p.priceUsd, affiliateUrl: p.affiliateUrl }]
+          : [];
+
+  const offers = rawOffers.length > 0 ? rawOffers : seedMatch?.storeOffers || [];
+  const sorted = [...offers].sort((a, b) => a.priceUsd - b.priceUsd);
+  const best = sorted[0];
+
+  return {
+    id:
+      p.id ||
+      `np-${
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID().slice(0, 8)
+          : Math.random().toString(36).slice(2, 10)
+      }`,
+    slug: p.slug || 'novapicks-item',
+    nameEn: p.nameEn || 'NovaPicks Curated Product',
+    nameAr: p.nameAr || p.nameEn || 'منتج مختار من نوفا بيكس',
+    category: VALID_CATEGORIES.has(p.category as CategoryId)
+      ? (p.category as CategoryId)
+      : 'smart-home',
+    descriptionEn: p.descriptionEn || '',
+    descriptionAr: p.descriptionAr || '',
+    whyPickedEn: p.whyPickedEn || seedMatch?.whyPickedEn || p.descriptionEn || '',
+    whyPickedAr: p.whyPickedAr || seedMatch?.whyPickedAr || p.descriptionAr || '',
+    prosEn:
+      Array.isArray(p.prosEn) && p.prosEn.length > 0
+        ? p.prosEn
+        : seedMatch?.prosEn || p.highlightsEn || [],
+    prosAr:
+      Array.isArray(p.prosAr) && p.prosAr.length > 0
+        ? p.prosAr
+        : seedMatch?.prosAr || p.highlightsAr || [],
+    consEn: Array.isArray(p.consEn) && p.consEn.length > 0 ? p.consEn : seedMatch?.consEn || [],
+    consAr: Array.isArray(p.consAr) && p.consAr.length > 0 ? p.consAr : seedMatch?.consAr || [],
+    setupGuideEn:
+      typeof p.setupGuideEn === 'string' ? p.setupGuideEn : seedMatch?.setupGuideEn || '',
+    setupGuideAr:
+      typeof p.setupGuideAr === 'string' ? p.setupGuideAr : seedMatch?.setupGuideAr || '',
+    highlightsEn: Array.isArray(p.highlightsEn) ? p.highlightsEn : [],
+    highlightsAr: Array.isArray(p.highlightsAr) ? p.highlightsAr : [],
+    priceUsd: best ? best.priceUsd : Number(p.priceUsd) || 49,
+    originalPriceUsd: p.originalPriceUsd,
+    rating: Number(p.rating) || 4.8,
+    reviewCount: Number(p.reviewCount) || 120,
+    storeName: best ? best.storeName : (p.storeName as StoreName) || 'Amazon',
+    affiliateUrl: best ? best.affiliateUrl : p.affiliateUrl || 'https://www.amazon.com',
+    storeOffers: offers,
+    cheaperAlternativeUrl:
+      p.cheaperAlternativeUrl !== undefined
+        ? sanitizeSafeUrl(p.cheaperAlternativeUrl, false) || undefined
+        : seedMatch?.cheaperAlternativeUrl,
+    premiumVersionUrl:
+      p.premiumVersionUrl !== undefined
+        ? sanitizeSafeUrl(p.premiumVersionUrl, false) || undefined
+        : seedMatch?.premiumVersionUrl,
+    expertSource:
+      typeof p.expertSource === 'string'
+        ? p.expertSource.trim() || undefined
+        : seedMatch?.expertSource,
+    expertSummaryEn:
+      typeof p.expertSummaryEn === 'string'
+        ? p.expertSummaryEn.trim() || undefined
+        : seedMatch?.expertSummaryEn,
+    expertSummaryAr:
+      typeof p.expertSummaryAr === 'string'
+        ? p.expertSummaryAr.trim() || undefined
+        : seedMatch?.expertSummaryAr,
+    expertUrl:
+      p.expertUrl !== undefined
+        ? sanitizeSafeUrl(p.expertUrl, false) || undefined
+        : seedMatch?.expertUrl,
+    imageUrl: p.imageUrl || '',
+    videoUrl: p.videoUrl,
+    illustrationKey: p.illustrationKey,
+    isProductOfTheDay: Boolean(p.isProductOfTheDay),
+    isWeeklyTrend: Boolean(p.isWeeklyTrend),
+    isEditorsChoice: Boolean(p.isEditorsChoice),
+    createdAt: p.createdAt || new Date().toISOString(),
+    updatedAt: p.updatedAt || new Date().toISOString(),
+  };
+}
+
+let idbPromise: Promise<IDBDatabase> | null = null;
+
+function openCatalogDb(): Promise<IDBDatabase> {
+  if (typeof indexedDB === 'undefined') {
+    return Promise.reject(new Error('IndexedDB is unavailable in this browser.'));
+  }
+  if (idbPromise) return idbPromise;
+
+  idbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(IDB_NAME, IDB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(IDB_STORE_NAME)) {
+        db.createObjectStore(IDB_STORE_NAME);
+      }
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        idbPromise = null;
+      };
+      resolve(db);
+    };
+    request.onerror = () => {
+      idbPromise = null;
+      reject(request.error || new Error('Failed to open IndexedDB.'));
+    };
+  });
+
+  return idbPromise;
+}
+
+async function readIdbCatalogRaw(): Promise<Partial<Product>[] | undefined> {
+  const db = await openCatalogDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE_NAME, 'readonly');
+    const store = tx.objectStore(IDB_STORE_NAME);
+    const req = store.get(IDB_CATALOG_KEY);
+    req.onsuccess = () => {
+      resolve(Array.isArray(req.result) ? (req.result as Partial<Product>[]) : undefined);
+    };
+    req.onerror = () => reject(req.error || new Error('Failed to read catalog from IndexedDB.'));
   });
 }
 
-async function idbGet(key: string): Promise<string | null> {
+async function writeIdbCatalogRaw(products: Product[]): Promise<void> {
+  const db = await openCatalogDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+    const store = tx.objectStore(IDB_STORE_NAME);
+    store.put(products, IDB_CATALOG_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Failed to write catalog to IndexedDB.'));
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted.'));
+  });
+}
+
+export const PUBLIC_BACKUP_URL = '/json.txt';
+
+export async function fetchPublicBackupCatalog(
+  url: string = PUBLIC_BACKUP_URL
+): Promise<Product[] | null> {
   try {
-    const db = await openDatabase();
-    return await new Promise((resolve) => {
-      const tx = db.transaction(STORE_KV, 'readonly');
-      const store = tx.objectStore(STORE_KV);
-      const req = store.get(key);
-      req.onsuccess = () => resolve(typeof req.result === 'string' ? req.result : null);
-      req.onerror = () => resolve(null);
-    });
+    const response = await fetch(url, { cache: 'no-store' });
+    if (!response.ok) return null;
+
+    const text = await response.text();
+    const trimmed = text.trim();
+    if (!trimmed || trimmed.startsWith('<')) return null;
+
+    const parsed = JSON.parse(trimmed) as unknown;
+    const rawItems = Array.isArray(parsed)
+      ? parsed
+      : parsed &&
+          typeof parsed === 'object' &&
+          Array.isArray((parsed as { products?: unknown }).products)
+        ? (parsed as { products: unknown[] }).products
+        : null;
+
+    if (!rawItems || rawItems.length === 0) return null;
+
+    const validItems = rawItems.filter(
+      (item): item is Partial<Product> => Boolean(item && typeof item === 'object')
+    );
+    if (validItems.length === 0) return null;
+
+    return validItems.map(normalizeProduct);
   } catch {
     return null;
   }
 }
 
-async function idbSet(key: string, value: string): Promise<void> {
+export async function loadLocalCatalog(): Promise<Product[]> {
+  let idbRaw: Partial<Product>[] | undefined;
+  let idbAvailable = true;
+
   try {
-    const db = await openDatabase();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE_KV, 'readwrite');
-      const store = tx.objectStore(STORE_KV);
-      store.put(value, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
+    idbRaw = await readIdbCatalogRaw();
   } catch {
-    // Fallback handled by memoryCache & localStorage
+    idbAvailable = false;
   }
-}
 
-async function idbGetAllEntries(): Promise<Array<[string, string]>> {
+  let lsRawString: string | null = null;
+  let lsInitialized = false;
   try {
-    const db = await openDatabase();
-    return await new Promise((resolve) => {
-      const tx = db.transaction(STORE_KV, 'readonly');
-      const store = tx.objectStore(STORE_KV);
-      const keysReq = store.getAllKeys();
-      keysReq.onsuccess = async () => {
-        const keys = (keysReq.result || []).map(String);
-        const entries: Array<[string, string]> = [];
-        for (const k of keys) {
-          const val = await idbGet(k);
-          if (val !== null) entries.push([k, val]);
-        }
-        resolve(entries);
-      };
-      keysReq.onerror = () => resolve([]);
-    });
+    lsInitialized = localStorage.getItem(LS_INIT_KEY) === 'true';
+    lsRawString = localStorage.getItem(LS_PRODUCTS_KEY);
   } catch {
-    return [];
+    // ignore
   }
-}
 
-function writeStorageItem(key: string, value: string): void {
-  memoryCache.set(key, value);
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Ignore QuotaExceededError on localStorage since IndexedDB stores the full payload
-  }
-  void idbSet(key, value);
-}
-
-function readStorageItem(key: string): string | null {
-  if (memoryCache.has(key)) {
-    return memoryCache.get(key) ?? null;
-  }
-  try {
-    const lsVal = localStorage.getItem(key);
-    if (lsVal !== null) {
-      memoryCache.set(key, lsVal);
-      return lsVal;
-    }
-  } catch {
-    // Ignore storage read errors
-  }
-  return null;
-}
-
-export async function initStorage(): Promise<void> {
-  if (isInitialized) return;
-  if (initPromise) return initPromise;
-
-  initPromise = (async () => {
-    const keysToHydrate = [
-      PRODUCTS_KEY,
-      REQUESTS_KEY,
-      PUBLIC_REQUESTS_KEY,
-      SETTINGS_KEY,
-      SUBSCRIBERS_KEY,
-      WISHLIST_KEY,
-      RECENT_KEY,
-      LANGUAGE_KEY,
-      ADMIN_SESSION_KEY,
-    ];
-
-    // 1. Load existing keys from IndexedDB into memoryCache
-    const idbEntries = await idbGetAllEntries();
-    for (const [k, v] of idbEntries) {
-      memoryCache.set(k, v);
+  // Auto-Migration: transfer any existing localStorage products to IndexedDB, then free localStorage
+  if (lsRawString !== null) {
+    let lsProducts: Product[] = [];
+    try {
+      const parsed = JSON.parse(lsRawString) as Partial<Product>[];
+      if (Array.isArray(parsed)) {
+        lsProducts = parsed.map(normalizeProduct);
+      }
+    } catch {
+      lsProducts = [];
     }
 
-    // 2. Migrate any legacy localStorage keys not yet in IndexedDB
-    for (const key of keysToHydrate) {
-      if (!memoryCache.has(key)) {
+    if (idbAvailable) {
+      if (idbRaw === undefined) {
+        await writeIdbCatalogRaw(lsProducts);
         try {
-          const legacyVal = localStorage.getItem(key);
-          if (legacyVal !== null) {
-            memoryCache.set(key, legacyVal);
-            await idbSet(key, legacyVal);
-          }
+          localStorage.setItem(LS_INIT_KEY, 'true');
+          localStorage.removeItem(LS_PRODUCTS_KEY);
         } catch {
-          // Ignore localStorage access errors
+          // ignore
         }
+        return lsProducts;
       }
-    }
 
-    // 3. Auto-load the published catalog backup for new visitors if products are empty
-    const existingProductsRaw = memoryCache.get(PRODUCTS_KEY);
-    let hasValidProducts = false;
-    if (existingProductsRaw) {
-      try {
-        const parsed = JSON.parse(existingProductsRaw);
-        if (Array.isArray(parsed) && parsed.length > 20) {
-          hasValidProducts = true;
-        }
-      } catch {
-        hasValidProducts = false;
-      }
-    }
-
-    if (!hasValidProducts) {
-      try {
-        const response = await fetch('/novapicks-backup-2026-12-06.json', { cache: 'no-cache' });
-        if (response.ok) {
-          const backupText = await response.text();
-          importBackupJson(backupText);
-        }
-      } catch {
-    } 
-        } 
-    isInitialized = true;
-  })();
-
-  return initPromise;
-}
-
-export async function compressImageFile(
-  file: File,
-  maxWidth = 900,
-  quality = 0.8
-): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl) {
-        reject(new Error('Failed to read image file'));
-        return;
-      }
-      if (file.type === 'image/svg+xml') {
-        resolve(dataUrl);
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
+      const idbProducts = idbRaw.map(normalizeProduct);
+      if (lsProducts.length > 0 && idbProducts.length === 0) {
+        await writeIdbCatalogRaw(lsProducts);
         try {
-          let width = img.width;
-          let height = img.height;
-          if (width > maxWidth) {
-            height = Math.round((height * maxWidth) / width);
-            width = maxWidth;
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            resolve(dataUrl);
-            return;
-          }
-          ctx.drawImage(img, 0, 0, width, height);
-          const compressed = canvas.toDataURL('image/webp', quality);
-          if (compressed && compressed.startsWith('data:image/')) {
-            resolve(compressed);
-          } else {
-            resolve(canvas.toDataURL('image/jpeg', quality));
-          }
+          localStorage.setItem(LS_INIT_KEY, 'true');
+          localStorage.removeItem(LS_PRODUCTS_KEY);
         } catch {
-          resolve(dataUrl);
+          // ignore
         }
-      };
-      img.onerror = () => resolve(dataUrl);
-      img.src = dataUrl;
-    };
-    reader.onerror = () => reject(new Error('Failed to read file'));
-    reader.readAsDataURL(file);
-  });
-}
-
-export async function getStorageStats(): Promise<{
-  productCount: number;
-  estimatedSizeKb: number;
-  storageEngine: 'IndexedDB';
-}> {
-  const products = getProducts();
-  const raw = readStorageItem(PRODUCTS_KEY) || '';
-  const bytes = new Blob([raw]).size;
-  return {
-    productCount: products.length,
-    estimatedSizeKb: Math.round(bytes / 1024),
-    storageEngine: 'IndexedDB',
-  };
-}
-
-const VALID_CATEGORIES: CategoryId[] = [
-  'smart-home',
-  'kitchen',
-  'travel',
-  'smartphone',
-  'gardening',
-  'pets',
-];
-
-function createEmptyOffers(): Record<StoreName, StoreOffer> {
-  return {
-    Amazon: { priceUsd: 0, url: '', inStock: false, shippingNoteEn: '', shippingNoteAr: '' },
-    eBay: { priceUsd: 0, url: '', inStock: false, shippingNoteEn: '', shippingNoteAr: '' },
-    AliExpress: { priceUsd: 0, url: '', inStock: false, shippingNoteEn: '', shippingNoteAr: '' },
-    Temu: { priceUsd: 0, url: '', inStock: false, shippingNoteEn: '', shippingNoteAr: '' },
-    Walmart: { priceUsd: 0, url: '', inStock: false, shippingNoteEn: '', shippingNoteAr: '' },
-  };
-}
-
-function normalizeProduct(raw: Partial<Product>, index = 0): Product {
-  const baseOffers = createEmptyOffers();
-  if (raw.offers && typeof raw.offers === 'object') {
-    for (const store of GLOBAL_STORES) {
-      const incoming = raw.offers[store];
-      if (incoming) {
-        baseOffers[store] = {
-          priceUsd: Number(incoming.priceUsd) || 0,
-          url: typeof incoming.url === 'string' ? incoming.url : '',
-          inStock: Boolean(incoming.inStock && (Number(incoming.priceUsd) || 0) > 0),
-          shippingNoteEn: incoming.shippingNoteEn || '',
-          shippingNoteAr: incoming.shippingNoteAr || '',
-          badgeEn: incoming.badgeEn,
-          badgeAr: incoming.badgeAr,
-        };
+        return lsProducts;
       }
+
+      const seenIds = new Set(idbProducts.map((p) => p.id));
+      const missingFromIdb = lsProducts.filter((p) => !seenIds.has(p.id));
+      const merged = missingFromIdb.length > 0 ? [...idbProducts, ...missingFromIdb] : idbProducts;
+      if (missingFromIdb.length > 0) {
+        await writeIdbCatalogRaw(merged);
+      }
+      try {
+        localStorage.setItem(LS_INIT_KEY, 'true');
+        localStorage.removeItem(LS_PRODUCTS_KEY);
+      } catch {
+        // ignore
+      }
+      return merged;
+    }
+
+    return lsProducts;
+  }
+
+  if (idbAvailable && idbRaw !== undefined) {
+    if (idbRaw.length > 0) {
+      return idbRaw.map(normalizeProduct);
+    }
+    if (lsInitialized) {
+      return [];
     }
   }
 
-  const category: CategoryId = VALID_CATEGORIES.includes(raw.category as CategoryId)
-    ? (raw.category as CategoryId)
-    : 'smart-home';
+  // First visit on a new browser/device (no saved products in IndexedDB):
+  // Fetch public /json.txt automatically, fall back to SEED_PRODUCTS only if unavailable.
+  const remoteProducts = await fetchPublicBackupCatalog(PUBLIC_BACKUP_URL);
+  const initialProducts =
+    remoteProducts && remoteProducts.length > 0 ? remoteProducts : SEED_PRODUCTS;
 
-  const normalized: Product = {
-    id: raw.id || `prod-${Date.now()}-${index}`,
-    slug: raw.slug || '',
-    seoTitleEn: raw.seoTitleEn || '',
-    seoTitleAr: raw.seoTitleAr || '',
-    metaDescriptionEn: raw.metaDescriptionEn || '',
-    metaDescriptionAr: raw.metaDescriptionAr || '',
-    seoKeywordsEn: Array.isArray(raw.seoKeywordsEn) ? raw.seoKeywordsEn : [],
-    seoKeywordsAr: Array.isArray(raw.seoKeywordsAr) ? raw.seoKeywordsAr : [],
-    nameEn: raw.nameEn || 'Untitled Product',
-    nameAr: raw.nameAr || raw.nameEn || 'منتج بدون اسم',
-        category,
-    imageUrl: raw.imageUrl || '',
-    galleryUrls: Array.isArray(raw.galleryUrls) ? raw.galleryUrls : [],
-    videoUrl: typeof raw.videoUrl === 'string' ? raw.videoUrl : '',
-    rating: Number(raw.rating) || 4.7,
-    reviewCount: Number(raw.reviewCount) || 120,
-    originalPriceUsd: Number(raw.originalPriceUsd) || 0,
-    isFeatured: Boolean(raw.isFeatured),
-    isProductOfDay: Boolean(raw.isProductOfDay),
-    isEditorChoice: Boolean(raw.isEditorChoice),
-    badgeTextEn: raw.badgeTextEn || '',
-    badgeTextAr: raw.badgeTextAr || '',
-    descriptionEn: raw.descriptionEn || '',
-    descriptionAr: raw.descriptionAr || '',
-    whyPickedEn: raw.whyPickedEn || '',
-    whyPickedAr: raw.whyPickedAr || '',
-    prosEn: Array.isArray(raw.prosEn) ? raw.prosEn : [],
-    prosAr: Array.isArray(raw.prosAr) ? raw.prosAr : [],
-    consEn: Array.isArray(raw.consEn) ? raw.consEn : [],
-    consAr: Array.isArray(raw.consAr) ? raw.consAr : [],
-    setupGuideEn: raw.setupGuideEn || '',
-    setupGuideAr: raw.setupGuideAr || '',
-    expertReview: raw.expertReview
-      ? {
-          source: raw.expertReview.source || 'NovaPicks Lab',
-          summaryEn: raw.expertReview.summaryEn || '',
-          summaryAr: raw.expertReview.summaryAr || '',
-          url: raw.expertReview.url || '',
-        }
-      : undefined,
-    offers: baseOffers,
-    createdAt: raw.createdAt || new Date().toISOString(),
+  if (idbAvailable) {
+    try {
+      await writeIdbCatalogRaw(initialProducts);
+    } catch {
+      // ignore
+    }
+  }
+  try {
+    localStorage.setItem(LS_INIT_KEY, 'true');
+  } catch {
+    // ignore
+  }
+  return initialProducts;
+}
+
+export async function saveLocalCatalog(products: Product[]): Promise<void> {
+  try {
+    await writeIdbCatalogRaw(products);
+    try {
+      localStorage.setItem(LS_INIT_KEY, 'true');
+      localStorage.removeItem(LS_PRODUCTS_KEY);
+    } catch {
+      // ignore tiny flag write issues
+    }
+  } catch (err) {
+    throw new Error(
+      err instanceof Error ? err.message : 'IndexedDB storage error while saving catalog.'
+    );
+  }
+}
+
+export interface ProductSaveInput {
+  nameEn: string;
+  nameAr: string;
+  category: CategoryId;
+  originalPriceUsd?: number;
+  rating: number;
+  reviewCount: number;
+  imageUrl: string;
+  videoUrl: string;
+  descriptionEn: string;
+  descriptionAr: string;
+  whyPickedEn: string;
+  whyPickedAr: string;
+  prosEn: string[];
+  prosAr: string[];
+  consEn: string[];
+  consAr: string[];
+  setupGuideEn: string;
+  setupGuideAr: string;
+  highlightsEn: string[];
+  highlightsAr: string[];
+  storeOffers: StoreOffer[];
+  cheaperAlternativeUrl: string;
+  premiumVersionUrl: string;
+  expertSource: string;
+  expertSummaryEn: string;
+  expertSummaryAr: string;
+  expertUrl: string;
+  isProductOfTheDay: boolean;
+  isWeeklyTrend: boolean;
+  isEditorsChoice: boolean;
+}
+
+export async function createLocalProduct(input: ProductSaveInput): Promise<Product[]> {
+  const current = await loadLocalCatalog();
+  const storeOffers = parseStoreOffers(input.storeOffers);
+  if (!input.nameEn.trim() || !VALID_CATEGORIES.has(input.category) || storeOffers.length === 0) {
+    throw new Error('Please provide a valid product name, category, and at least one store offer.');
+  }
+
+  const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
+  const now = new Date().toISOString();
+  const isProductOfTheDay = Boolean(input.isProductOfTheDay);
+
+  const baseProducts = isProductOfTheDay
+    ? current.map((p) => ({ ...p, isProductOfTheDay: false }))
+    : current;
+
+  const prosEn = parseStringList(input.prosEn, 6);
+  const prosAr = parseStringList(input.prosAr, 6);
+  const consEn = parseStringList(input.consEn, 6);
+  const consAr = parseStringList(input.consAr, 6);
+  const highlightsEn = parseStringList(input.highlightsEn, 3);
+  const highlightsAr = parseStringList(input.highlightsAr, 3);
+  const descriptionEn = input.descriptionEn.trim();
+  const descriptionAr = input.descriptionAr.trim();
+  const originalPriceUsd = input.originalPriceUsd ? Number(input.originalPriceUsd) : undefined;
+  const rating = Math.min(5, Math.max(1, Number(input.rating) || 4.8));
+  const reviewCount = Math.max(1, Math.round(Number(input.reviewCount) || 120));
+
+  const newProduct: Product = {
+    id: `np-${crypto.randomUUID().slice(0, 8)}`,
+    slug: slugify(input.nameEn),
+    nameEn: input.nameEn.trim(),
+    nameAr: input.nameAr.trim() || input.nameEn.trim(),
+    category: input.category,
+    descriptionEn,
+    descriptionAr: descriptionAr || descriptionEn,
+    whyPickedEn:
+      input.whyPickedEn.trim() ||
+      descriptionEn ||
+      'Selected for top build quality and lowest verified global pricing.',
+    whyPickedAr:
+      input.whyPickedAr.trim() ||
+      descriptionAr ||
+      'تم اختياره لأعلى جودة تصنيع وأفضل سعر عالمي موثوق.',
+    prosEn: prosEn.length > 0 ? prosEn : highlightsEn.length > 0 ? highlightsEn : ['Verified global value'],
+    prosAr: prosAr.length > 0 ? prosAr : highlightsAr.length > 0 ? highlightsAr : ['قيمة وجودة موثوقة عالمياً'],
+    consEn,
+    consAr,
+    setupGuideEn: input.setupGuideEn.trim(),
+    setupGuideAr: input.setupGuideAr.trim(),
+    highlightsEn: highlightsEn.length > 0 ? highlightsEn : prosEn.slice(0, 3),
+    highlightsAr: highlightsAr.length > 0 ? highlightsAr : prosAr.slice(0, 3),
+    priceUsd: bestOffer.priceUsd,
+    originalPriceUsd:
+      originalPriceUsd && Number.isFinite(originalPriceUsd) && originalPriceUsd > bestOffer.priceUsd
+        ? Number(originalPriceUsd.toFixed(2))
+        : undefined,
+    rating: Number(rating.toFixed(1)),
+    reviewCount,
+    storeName: bestOffer.storeName,
+    affiliateUrl: bestOffer.affiliateUrl,
+    storeOffers,
+    cheaperAlternativeUrl: sanitizeSafeUrl(input.cheaperAlternativeUrl, false) || undefined,
+    premiumVersionUrl: sanitizeSafeUrl(input.premiumVersionUrl, false) || undefined,
+    expertSource: input.expertSource.trim().slice(0, 80) || undefined,
+    expertSummaryEn: input.expertSummaryEn.trim().slice(0, 600) || undefined,
+    expertSummaryAr:
+      (input.expertSummaryAr.trim() || input.expertSummaryEn.trim()).slice(0, 600) || undefined,
+    expertUrl: sanitizeSafeUrl(input.expertUrl, false) || undefined,
+    imageUrl: sanitizeSafeUrl(input.imageUrl, true),
+    videoUrl: sanitizeSafeUrl(input.videoUrl, true) || undefined,
+    isProductOfTheDay,
+    isWeeklyTrend: Boolean(input.isWeeklyTrend),
+    isEditorsChoice: Boolean(input.isEditorsChoice),
+    createdAt: now,
+    updatedAt: now,
   };
 
-  return ensureProductSeo(normalized);
+  const next = [newProduct, ...baseProducts];
+  await saveLocalCatalog(next);
+  return next;
 }
 
-export function getProducts(): Product[] {
-  try {
-    const raw = readStorageItem(PRODUCTS_KEY);
-    if (!raw) {
-      const seeded = SEED_PRODUCTS.map((p, idx) => normalizeProduct(p, idx));
-      saveProducts(seeded);
-      return seeded;
-    }
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      const seeded = SEED_PRODUCTS.map((p, idx) => normalizeProduct(p, idx));
-      saveProducts(seeded);
-      return seeded;
-    }
-    return parsed.map((p, idx) => normalizeProduct(p, idx));
-  } catch {
-    return SEED_PRODUCTS.map((p, idx) => normalizeProduct(p, idx));
+export async function updateLocalProduct(id: string, input: Partial<ProductSaveInput>): Promise<Product[]> {
+  const current = await loadLocalCatalog();
+  const idx = current.findIndex((p) => p.id === id);
+  if (idx === -1) return current;
+
+  const existing = current[idx];
+  const storeOffers =
+    input.storeOffers !== undefined ? parseStoreOffers(input.storeOffers) : existing.storeOffers;
+  if (storeOffers.length === 0) {
+    throw new Error('At least one valid store offer is required.');
   }
-}
 
-export function saveProducts(products: Product[]): void {
-  const normalized = products.map((p, idx) => normalizeProduct(p, idx));
-  writeStorageItem(PRODUCTS_KEY, JSON.stringify(normalized));
-  window.dispatchEvent(new Event('novapicks-storage-updated'));
-}
+  const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
+  const isProductOfTheDay =
+    input.isProductOfTheDay !== undefined ? Boolean(input.isProductOfTheDay) : existing.isProductOfTheDay;
 
-export function addOrUpdateProduct(product: Product): Product[] {
-  const current = getProducts();
-  const normalized = normalizeProduct(product);
-
-  const updatedList = normalized.isProductOfDay
-    ? current.map((p) => ({ ...p, isProductOfDay: false }))
+  const baseProducts = isProductOfTheDay
+    ? current.map((p) => (p.id === id ? p : { ...p, isProductOfTheDay: false }))
     : [...current];
 
-  const existingIndex = updatedList.findIndex((p) => p.id === normalized.id);
-  if (existingIndex >= 0) {
-    updatedList[existingIndex] = normalized;
-  } else {
-    updatedList.unshift(normalized);
-  }
+  const nameEn = typeof input.nameEn === 'string' && input.nameEn.trim() ? input.nameEn.trim() : existing.nameEn;
+  const nameAr = typeof input.nameAr === 'string' && input.nameAr.trim() ? input.nameAr.trim() : existing.nameAr;
+  const originalPriceUsd =
+    input.originalPriceUsd !== undefined
+      ? input.originalPriceUsd
+        ? Number(input.originalPriceUsd)
+        : undefined
+      : existing.originalPriceUsd;
 
-  saveProducts(updatedList);
-  return updatedList;
+  const updated: Product = {
+    ...existing,
+    nameEn,
+    nameAr: nameAr || nameEn,
+    slug: slugify(nameEn),
+    category:
+      input.category && VALID_CATEGORIES.has(input.category) ? input.category : existing.category,
+    descriptionEn:
+      typeof input.descriptionEn === 'string' ? input.descriptionEn.trim() : existing.descriptionEn,
+    descriptionAr:
+      typeof input.descriptionAr === 'string' ? input.descriptionAr.trim() : existing.descriptionAr,
+    whyPickedEn:
+      typeof input.whyPickedEn === 'string' ? input.whyPickedEn.trim() : existing.whyPickedEn,
+    whyPickedAr:
+      typeof input.whyPickedAr === 'string' ? input.whyPickedAr.trim() : existing.whyPickedAr,
+    prosEn: input.prosEn !== undefined ? parseStringList(input.prosEn, 6) : existing.prosEn,
+    prosAr: input.prosAr !== undefined ? parseStringList(input.prosAr, 6) : existing.prosAr,
+    consEn: input.consEn !== undefined ? parseStringList(input.consEn, 6) : existing.consEn,
+    consAr: input.consAr !== undefined ? parseStringList(input.consAr, 6) : existing.consAr,
+    setupGuideEn:
+      typeof input.setupGuideEn === 'string' ? input.setupGuideEn.trim() : existing.setupGuideEn || '',
+    setupGuideAr:
+      typeof input.setupGuideAr === 'string' ? input.setupGuideAr.trim() : existing.setupGuideAr || '',
+    highlightsEn:
+      input.highlightsEn !== undefined ? parseStringList(input.highlightsEn, 3) : existing.highlightsEn,
+    highlightsAr:
+      input.highlightsAr !== undefined ? parseStringList(input.highlightsAr, 3) : existing.highlightsAr,
+    priceUsd: bestOffer.priceUsd,
+    originalPriceUsd:
+      originalPriceUsd && Number.isFinite(originalPriceUsd) && originalPriceUsd > bestOffer.priceUsd
+        ? Number(originalPriceUsd.toFixed(2))
+        : undefined,
+    rating:
+      input.rating !== undefined
+        ? Number(Math.min(5, Math.max(1, Number(input.rating))).toFixed(1))
+        : existing.rating,
+    reviewCount:
+      input.reviewCount !== undefined
+        ? Math.max(1, Math.round(Number(input.reviewCount)))
+        : existing.reviewCount,
+    storeName: bestOffer.storeName,
+    affiliateUrl: bestOffer.affiliateUrl,
+    storeOffers,
+    cheaperAlternativeUrl:
+      input.cheaperAlternativeUrl !== undefined
+        ? sanitizeSafeUrl(input.cheaperAlternativeUrl, false) || undefined
+        : existing.cheaperAlternativeUrl,
+    premiumVersionUrl:
+      input.premiumVersionUrl !== undefined
+        ? sanitizeSafeUrl(input.premiumVersionUrl, false) || undefined
+        : existing.premiumVersionUrl,
+    expertSource:
+      typeof input.expertSource === 'string'
+        ? input.expertSource.trim().slice(0, 80) || undefined
+        : existing.expertSource,
+    expertSummaryEn:
+      typeof input.expertSummaryEn === 'string'
+        ? input.expertSummaryEn.trim().slice(0, 600) || undefined
+        : existing.expertSummaryEn,
+    expertSummaryAr:
+      typeof input.expertSummaryAr === 'string'
+        ? input.expertSummaryAr.trim().slice(0, 600) || undefined
+        : existing.expertSummaryAr,
+    expertUrl:
+      input.expertUrl !== undefined
+        ? sanitizeSafeUrl(input.expertUrl, false) || undefined
+        : existing.expertUrl,
+    imageUrl:
+      input.imageUrl !== undefined ? sanitizeSafeUrl(input.imageUrl, true) : existing.imageUrl,
+    videoUrl:
+      input.videoUrl !== undefined
+        ? sanitizeSafeUrl(input.videoUrl, true) || undefined
+        : existing.videoUrl,
+    isProductOfTheDay,
+    isWeeklyTrend:
+      input.isWeeklyTrend !== undefined ? Boolean(input.isWeeklyTrend) : existing.isWeeklyTrend,
+    isEditorsChoice:
+      input.isEditorsChoice !== undefined ? Boolean(input.isEditorsChoice) : existing.isEditorsChoice,
+    updatedAt: new Date().toISOString(),
+  };
+
+  baseProducts[idx] = updated;
+  await saveLocalCatalog(baseProducts);
+  return baseProducts;
 }
 
-export function deleteProduct(productId: string): Product[] {
-  const filtered = getProducts().filter((p) => p.id !== productId);
-  saveProducts(filtered);
-  return filtered;
+export async function deleteLocalProduct(id: string): Promise<Product[]> {
+  const current = await loadLocalCatalog();
+  const next = current.filter((p) => p.id !== id);
+  await saveLocalCatalog(next);
+  return next;
 }
 
-export function resetCatalogToDefault(): Product[] {
-  const seeded = SEED_PRODUCTS.map((p, idx) => normalizeProduct(p, idx));
-  saveProducts(seeded);
-  return seeded;
+export async function clearAllLocalProducts(): Promise<Product[]> {
+  await saveLocalCatalog([]);
+  return [];
 }
 
-export function getSettings(): SiteSettings {
+export async function importLocalCatalogBackup(rawItems: Partial<Product>[]): Promise<Product[]> {
+  const normalized = rawItems.map(normalizeProduct);
+  await saveLocalCatalog(normalized);
+  return normalized;
+}
+
+/* ---------------- Settings ---------------- */
+
+export function loadLocalSettings(): SiteSettings {
   try {
-    const raw = readStorageItem(SETTINGS_KEY);
-    if (!raw) {
-      writeStorageItem(SETTINGS_KEY, JSON.stringify(DEFAULT_SETTINGS));
-      return DEFAULT_SETTINGS;
-    }
-    const parsed = JSON.parse(raw);
+    const raw = localStorage.getItem(LS_SETTINGS_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<SiteSettings>;
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
-      affiliateTags: {
-        ...DEFAULT_SETTINGS.affiliateTags,
-        ...(parsed.affiliateTags || {}),
-      },
+      dealEndsAt: parsed.dealEndsAt || DEFAULT_SETTINGS.dealEndsAt,
     };
   } catch {
     return DEFAULT_SETTINGS;
   }
 }
 
-export function saveSettings(settings: SiteSettings): void {
-  writeStorageItem(SETTINGS_KEY, JSON.stringify(settings));
-  window.dispatchEvent(new Event('novapicks-storage-updated'));
+export function saveLocalSettings(patch: Partial<SiteSettings>): SiteSettings {
+  const next: SiteSettings = {
+    ...loadLocalSettings(),
+    gscVerificationCode:
+      typeof patch.gscVerificationCode === 'string'
+        ? patch.gscVerificationCode.trim()
+        : loadLocalSettings().gscVerificationCode,
+    siteUrl:
+      typeof patch.siteUrl === 'string'
+        ? sanitizeSafeUrl(patch.siteUrl, false) || patch.siteUrl.trim()
+        : loadLocalSettings().siteUrl,
+  };
+  try {
+    localStorage.setItem(LS_SETTINGS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+  return next;
 }
 
-export function getCustomerRequests(): CustomerRequest[] {
+/* ---------------- Customer Requests ---------------- */
+
+export function loadLocalRequests(): CustomerRequest[] {
   try {
-    const raw = readStorageItem(REQUESTS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
+    const raw = localStorage.getItem(LS_REQUESTS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as CustomerRequest[]) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
-export function addCustomerRequest(
-  req: Omit<CustomerRequest, 'id' | 'createdAt' | 'status'>
-): CustomerRequest {
-  const current = getCustomerRequests();
-  const newItem: CustomerRequest = {
-    ...req,
-    id: `req-${Date.now()}`,
-    createdAt: new Date().toISOString(),
+function saveLocalRequests(requests: CustomerRequest[]): void {
+  try {
+    localStorage.setItem(LS_REQUESTS_KEY, JSON.stringify(requests));
+  } catch {
+    // ignore
+  }
+}
+
+export function toPublicFulfilledRequests(requests: CustomerRequest[]): PublicFulfilledRequest[] {
+  return requests
+    .filter((r) => r.status === 'fulfilled' && r.foundPriceUsd && r.foundStoreName && r.foundAffiliateUrl)
+    .map((r) => ({
+      id: r.id,
+      requesterFirstName: r.name.trim().split(/\s+/)[0] || 'Shopper',
+      productQuery: r.productQuery,
+      budgetUsd: r.budgetUsd,
+      foundPriceUsd: r.foundPriceUsd!,
+      foundStoreName: r.foundStoreName!,
+      foundAffiliateUrl: r.foundAffiliateUrl!,
+      fulfilledAt: r.fulfilledAt || r.createdAt,
+    }));
+}
+
+export function submitLocalCustomerRequest(input: {
+  name: string;
+  email: string;
+  productQuery: string;
+  budgetUsd: number;
+}): { ok: true; request: CustomerRequest } | { ok: false; error: string } {
+  const name = input.name.trim().slice(0, 80);
+  const email = input.email.trim().toLowerCase().slice(0, 120);
+  const productQuery = input.productQuery.trim().slice(0, 160);
+  const budgetUsd = Number(input.budgetUsd);
+
+  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !productQuery || !Number.isFinite(budgetUsd) || budgetUsd <= 0) {
+    return {
+      ok: false,
+      error: 'Please enter a valid name, email, product query, and budget.',
+    };
+  }
+
+  const reqItem: CustomerRequest = {
+    id: `req-${crypto.randomUUID().slice(0, 8)}`,
+    name,
+    email,
+    productQuery,
+    budgetUsd: Number(budgetUsd.toFixed(2)),
     status: 'pending',
+    createdAt: new Date().toISOString(),
   };
-  current.unshift(newItem);
-  writeStorageItem(REQUESTS_KEY, JSON.stringify(current));
-  window.dispatchEvent(new Event('novapicks-storage-updated'));
-  return newItem;
+
+  const next = [reqItem, ...loadLocalRequests()];
+  saveLocalRequests(next);
+  return { ok: true, request: reqItem };
 }
 
-export function updateCustomerRequestStatus(
+export function fulfillLocalCustomerRequest(
   id: string,
-  status: CustomerRequest['status']
-): CustomerRequest[] {
-  const updated = getCustomerRequests().map((r) => (r.id === id ? { ...r, status } : r));
-  writeStorageItem(REQUESTS_KEY, JSON.stringify(updated));
-  window.dispatchEvent(new Event('novapicks-storage-updated'));
-  return updated;
-}
-
-export function deleteCustomerRequest(id: string): CustomerRequest[] {
-  const filtered = getCustomerRequests().filter((r) => r.id !== id);
-  writeStorageItem(REQUESTS_KEY, JSON.stringify(filtered));
-  window.dispatchEvent(new Event('novapicks-storage-updated'));
-  return filtered;
-}
-
-export function getPublicFulfilledRequests(): PublicFulfilledRequest[] {
-  try {
-    const raw = readStorageItem(PUBLIC_REQUESTS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+  foundPriceUsd: number,
+  foundStoreName: StoreName,
+  foundAffiliateUrl: string
+): { requests: CustomerRequest[]; fulfilledRequests: PublicFulfilledRequest[] } {
+  const safeUrl = sanitizeSafeUrl(foundAffiliateUrl, false);
+  if (!Number.isFinite(foundPriceUsd) || foundPriceUsd <= 0 || !VALID_STORES.has(foundStoreName) || !safeUrl) {
+    throw new Error('Please provide a valid found price, global store, and https:// affiliate URL.');
   }
-}
 
-export function addPublicFulfilledRequest(
-  item: Omit<PublicFulfilledRequest, 'id' | 'fulfilledAt'>
-): PublicFulfilledRequest[] {
-  const current = getPublicFulfilledRequests();
-  const newEntry: PublicFulfilledRequest = {
-    ...item,
-    id: `pub-req-${Date.now()}`,
-    fulfilledAt: new Date().toISOString(),
+  const current = loadLocalRequests();
+  const next = current.map((r) =>
+    r.id === id
+      ? {
+          ...r,
+          status: 'fulfilled' as const,
+          foundPriceUsd: Number(foundPriceUsd.toFixed(2)),
+          foundStoreName,
+          foundAffiliateUrl: safeUrl,
+          fulfilledAt: new Date().toISOString(),
+        }
+      : r
+  );
+  saveLocalRequests(next);
+  return {
+    requests: next,
+    fulfilledRequests: toPublicFulfilledRequests(next),
   };
-  current.unshift(newEntry);
-  writeStorageItem(PUBLIC_REQUESTS_KEY, JSON.stringify(current));
-  window.dispatchEvent(new Event('novapicks-storage-updated'));
-  return current;
 }
 
-export function deletePublicFulfilledRequest(id: string): PublicFulfilledRequest[] {
-  const filtered = getPublicFulfilledRequests().filter((item) => item.id !== id);
-  writeStorageItem(PUBLIC_REQUESTS_KEY, JSON.stringify(filtered));
-  window.dispatchEvent(new Event('novapicks-storage-updated'));
-  return filtered;
+export function deleteLocalCustomerRequest(id: string): {
+  requests: CustomerRequest[];
+  fulfilledRequests: PublicFulfilledRequest[];
+} {
+  const next = loadLocalRequests().filter((r) => r.id !== id);
+  saveLocalRequests(next);
+  return {
+    requests: next,
+    fulfilledRequests: toPublicFulfilledRequests(next),
+  };
 }
 
-export function getWishlist(): string[] {
+/* ---------------- Newsletter Subscribers ---------------- */
+
+export function loadLocalSubscribers(): NewsletterSubscriber[] {
   try {
-    const raw = readStorageItem(WISHLIST_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
+    const raw = localStorage.getItem(LS_NEWSLETTER_KEY);
+    const parsed = raw ? (JSON.parse(raw) as NewsletterSubscriber[]) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
-export function toggleWishlist(productId: string): string[] {
-  const current = getWishlist();
-  const exists = current.includes(productId);
-  const updated = exists ? current.filter((id) => id !== productId) : [productId, ...current];
-  writeStorageItem(WISHLIST_KEY, JSON.stringify(updated));
-  window.dispatchEvent(new Event('novapicks-storage-updated'));
-  return updated;
-}
-
-export function getRecentlyViewed(): string[] {
+function saveLocalSubscribers(subs: NewsletterSubscriber[]): void {
   try {
-    const raw = readStorageItem(RECENT_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    localStorage.setItem(LS_NEWSLETTER_KEY, JSON.stringify(subs));
   } catch {
-    return [];
+    // ignore
   }
 }
 
-export function pushRecentlyViewed(productId: string): string[] {
-  const current = getRecentlyViewed().filter((id) => id !== productId);
-  const updated = [productId, ...current].slice(0, 8);
-  writeStorageItem(RECENT_KEY, JSON.stringify(updated));
-  return updated;
+export function subscribeLocalNewsletter(
+  emailRaw: string,
+  lang: Language
+): { ok: true; alreadySubscribed: boolean; subscriber: NewsletterSubscriber } | { ok: false; error: string } {
+  const email = emailRaw.trim().toLowerCase().slice(0, 120);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: 'Please enter a valid email address.' };
+  }
+
+  const current = loadLocalSubscribers();
+  const existing = current.find((s) => s.email === email);
+  if (existing) {
+    return { ok: true, alreadySubscribed: true, subscriber: existing };
+  }
+
+  const subscriber: NewsletterSubscriber = {
+    id: `sub-${crypto.randomUUID().slice(0, 8)}`,
+    email,
+    lang: lang === 'ar' ? 'ar' : 'en',
+    createdAt: new Date().toISOString(),
+  };
+
+  saveLocalSubscribers([subscriber, ...current]);
+  return { ok: true, alreadySubscribed: false, subscriber };
 }
 
-export function getSubscribers(): NewsletterSubscriber[] {
+export function deleteLocalSubscriber(id: string): NewsletterSubscriber[] {
+  const next = loadLocalSubscribers().filter((s) => s.id !== id);
+  saveLocalSubscribers(next);
+  return next;
+}
+
+/* ---------------- Persistent Local Owner Auth ---------------- */
+
+function fallbackHashString(input: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+async function hashWithSalt(password: string, salt: string): Promise<string> {
+  const payload = `novapicks:${salt}:${password}`;
   try {
-    const raw = readStorageItem(SUBSCRIBERS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const data = new TextEncoder().encode(payload);
+      const digest = await crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
   } catch {
-    return [];
+    // fallback if crypto.subtle is blocked
   }
+  return `fb-${fallbackHashString(payload)}`;
 }
 
-export function addSubscriber(
-  email: string,
-  preferredCategory: CategoryId | 'all' = 'all'
-): NewsletterSubscriber[] {
-  const cleanEmail = email.trim().toLowerCase();
-  const current = getSubscribers();
-  if (current.some((s) => s.email === cleanEmail)) {
-    return current;
-  }
-  const updated: NewsletterSubscriber[] = [
-    {
-      id: `sub-${Date.now()}`,
-      email: cleanEmail,
-      preferredCategory,
-      subscribedAt: new Date().toISOString(),
-    },
-    ...current,
-  ];
-  writeStorageItem(SUBSCRIBERS_KEY, JSON.stringify(updated));
-  window.dispatchEvent(new Event('novapicks-storage-updated'));
-  return updated;
-}
-
-export function getStoredLanguage(): Language {
-  const saved = readStorageItem(LANGUAGE_KEY);
-  return saved === 'ar' ? 'ar' : 'en';
-}
-
-export function setStoredLanguage(lang: Language): void {
-  writeStorageItem(LANGUAGE_KEY, lang);
-}
-
-export function verifyAdminPassword(password: string): boolean {
-  const settings = getSettings();
-  const activePassword = settings.adminPassword?.trim() || DEFAULT_ADMIN_PASSWORD;
-  return password.trim() === activePassword;
-}
-
-export function isAdminAuthenticated(): boolean {
+export function isLocalAdminConfigured(): boolean {
   try {
-    return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true';
+    return Boolean(localStorage.getItem(LS_ADMIN_PASS_KEY));
   } catch {
     return false;
   }
 }
 
-export function setAdminAuthenticated(value: boolean): void {
+export function isLocalAdminUnlocked(): boolean {
   try {
-    if (value) {
-      sessionStorage.setItem(ADMIN_SESSION_KEY, 'true');
-    } else {
-      sessionStorage.removeItem(ADMIN_SESSION_KEY);
-    }
+    return localStorage.getItem(LS_ADMIN_SESSION_KEY) === 'unlocked';
   } catch {
-    // Ignore sessionStorage errors
+    return false;
   }
 }
 
-export function buildAffiliateUrl(
-  store: StoreName,
-  rawUrl: string,
-  productNameEn: string,
-  settings: SiteSettings
-): string {
-  const trimmed = rawUrl.trim();
-  const tag = settings.affiliateTags[store]?.trim();
-
-  if (trimmed) {
-    try {
-      const parsed = new URL(trimmed);
-      if (tag) {
-        if (store === 'Amazon' && !parsed.searchParams.has('tag')) {
-          parsed.searchParams.set('tag', tag);
-        } else if (store === 'eBay' && !parsed.searchParams.has('campid')) {
-          parsed.searchParams.set('campid', tag);
-        } else if (store === 'AliExpress' && !parsed.searchParams.has('aff_fcid')) {
-          parsed.searchParams.set('aff_fcid', tag);
-
-        } else if (store === 'Temu' && !parsed.searchParams.has('_x_sessn_id')) {
-          parsed.searchParams.set('refer_page_name', tag);
-        } else if (store === 'Walmart' && !parsed.searchParams.has('athbdg')) {
-          parsed.searchParams.set('wmlspartner', tag);
-        }
-      }
-      return parsed.toString();
-    } catch {
-      return trimmed;
-    }
-  }
-
-  const query = encodeURIComponent(productNameEn);
-  switch (store) {
-    case 'Amazon':
-      return `https://www.amazon.com/s?k=${query}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}`;
-    case 'eBay':
-      return `https://www.ebay.com/sch/i.html?_nkw=${query}${tag ? `&campid=${encodeURIComponent(tag)}` : ''}`;
-    case 'AliExpress':
-      return `https://www.aliexpress.com/wholesale?SearchText=${query}${tag ? `&aff_fcid=${encodeURIComponent(tag)}` : ''}`;
-    case 'Temu':
-      return `https://www.temu.com/search_result.html?search_key=${query}`;
-    case 'Walmart':
-      return `https://www.walmart.com/search?q=${query}`;
-  }
-}
-
-export function exportBackupJson(): string {
-  const payload = {
-    exportedAt: new Date().toISOString(),
-    version: '2.1',
-    products: getProducts(),
-    settings: getSettings(),
-    requests: getCustomerRequests(),
-    publicFulfilledRequests: getPublicFulfilledRequests(),
-    subscribers: getSubscribers(),
-  };
-  return JSON.stringify(payload, null, 2);
-}
-
-export function importBackupJson(jsonText: string): {
-  ok: boolean;
-  message: string;
-} {
+export function lockLocalAdminSession(): void {
   try {
-    const parsed = JSON.parse(jsonText);
-    if (!parsed || typeof parsed !== 'object') {
-      return { ok: false, message: 'Invalid JSON structure.' };
+    localStorage.removeItem(LS_ADMIN_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export async function setupLocalAdminPassword(password: string): Promise<void> {
+  const salt =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID().slice(0, 12)
+      : Date.now().toString(36);
+  const hash = await hashWithSalt(password, salt);
+  localStorage.setItem(LS_ADMIN_PASS_KEY, JSON.stringify({ salt, hash }));
+  localStorage.setItem(LS_ADMIN_SESSION_KEY, 'unlocked');
+}
+
+export async function verifyLocalAdminPassword(password: string): Promise<boolean> {
+  try {
+    const raw = localStorage.getItem(LS_ADMIN_PASS_KEY);
+    if (!raw) {
+      // No saved password yet -> allow setting it immediately and unlocking
+      await setupLocalAdminPassword(password);
+      return true;
     }
-    if (Array.isArray(parsed.products) && parsed.products.length > 0) {
-      saveProducts(parsed.products);
+    const stored = JSON.parse(raw) as { salt?: string; hash?: string };
+    if (!stored.salt || !stored.hash) {
+      await setupLocalAdminPassword(password);
+      return true;
     }
-    if (parsed.settings && typeof parsed.settings === 'object') {
-      saveSettings({
-        ...DEFAULT_SETTINGS,
-        ...parsed.settings,
-      });
+    const candidate = await hashWithSalt(password, stored.salt);
+    if (candidate === stored.hash) {
+      localStorage.setItem(LS_ADMIN_SESSION_KEY, 'unlocked');
+      return true;
     }
-    if (Array.isArray(parsed.requests)) {
-      writeStorageItem(REQUESTS_KEY, JSON.stringify(parsed.requests));
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/* ---------------- Local Image Compression Helper ---------------- */
+
+export async function compressImageToDataUrl(file: File): Promise<string> {
+  const allowed = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+  if (!allowed.has(file.type)) {
+    throw new Error('Unsupported image type. Please use JPG, PNG, WebP, or GIF.');
+  }
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.readAsDataURL(file);
+  });
+
+  if (file.type === 'image/gif') {
+    return rawDataUrl;
+  }
+
+  // Compress uploaded photos via HTML5 Canvas (max width 800px, quality 0.75 WebP/JPEG)
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Invalid image data'));
+      image.src = rawDataUrl;
+    });
+
+    const MAX_WIDTH = 800;
+    const scale = img.width > MAX_WIDTH ? MAX_WIDTH / img.width : 1;
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return rawDataUrl;
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const compressed = canvas.toDataURL('image/webp', 0.75);
+    if (compressed.startsWith('data:image/webp')) {
+      return compressed;
     }
-    if (Array.isArray(parsed.publicFulfilledRequests)) {
-      writeStorageItem(PUBLIC_REQUESTS_KEY, JSON.stringify(parsed.publicFulfilledRequests));
-    }
-    if (Array.isArray(parsed.subscribers)) {
-      writeStorageItem(SUBSCRIBERS_KEY, JSON.stringify(parsed.subscribers));
-    }
-    window.dispatchEvent(new Event('novapicks-storage-updated'));
-    return { ok: true, message: 'Backup restored successfully.' };
-  } catch (err) {
-    return {
-      ok: false,
-      message: err instanceof Error ? err.message : 'Failed to parse backup file.',
-    };
+    return canvas.toDataURL('image/jpeg', 0.75);
+  } catch {
+    return rawDataUrl;
   }
 }
