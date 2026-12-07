@@ -2450,6 +2450,7 @@ export async function importLocalCatalogBackup(rawItems: Partial<Product>[]): Pr
 export const LS_CLEARED_KEY = 'novapicks_catalog_cleared';
 export const LS_REMOTE_SYNC_KEY = 'novapicks_remote_sync_version';
 export const AUTO_BACKUP_URL = '/json.txt';
+export const PREVIEW_ASSET_BACKUP_URL = '/assets/aistudio/json_e695e32a.txt';
 export const FALLBACK_BACKUP_URL = '/novapicks-backup-2026-12-06.json';
 export const AUTO_BACKUP_MIN_PRODUCTS = 10;
 
@@ -2457,6 +2458,61 @@ interface RemoteCatalogPayload {
   products: Product[];
   exportedAt: string | null;
   maxUpdatedMs: number;
+}
+
+function parseCatalogJsonText(rawText: string): unknown {
+  const trimmed = rawText.replace(/^\uFEFF/, '').trim();
+  if (!trimmed || trimmed.startsWith('<')) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    // Repair raw control chars / line-wrapped base64 data URIs inside JSON string literals
+    let out = '';
+    let inStr = false;
+    let esc = false;
+    let prefix = '';
+    for (let i = 0; i < trimmed.length; i++) {
+      const ch = trimmed[i];
+      if (inStr) {
+        if (esc) {
+          out += ch;
+          esc = false;
+          continue;
+        }
+        if (ch === '\\') {
+          out += ch;
+          esc = true;
+          continue;
+        }
+        if (ch === '"') {
+          out += ch;
+          inStr = false;
+          prefix = '';
+          continue;
+        }
+        const code = ch.charCodeAt(0);
+        if (code === 10 || code === 13) {
+          if (!prefix.startsWith('data:')) {
+            out += ' ';
+          }
+          continue;
+        }
+        if (code < 32) {
+          out += ' ';
+          continue;
+        }
+        if (prefix.length < 8) prefix += ch;
+        out += ch;
+      } else {
+        if (ch === '"') {
+          inStr = true;
+          prefix = '';
+        }
+        out += ch;
+      }
+    }
+    return JSON.parse(out);
+  }
 }
 
 function getMaxUpdatedMs(items: Product[], exportedAt?: string | null): number {
@@ -2473,35 +2529,30 @@ function getMaxUpdatedMs(items: Product[], exportedAt?: string | null): number {
 async function fetchPublicBackupPayload(
   url: string = AUTO_BACKUP_URL
 ): Promise<RemoteCatalogPayload | null> {
-  const candidates = url === AUTO_BACKUP_URL ? [AUTO_BACKUP_URL, FALLBACK_BACKUP_URL] : [url];
+  const candidates =
+    url === AUTO_BACKUP_URL
+      ? [AUTO_BACKUP_URL, PREVIEW_ASSET_BACKUP_URL, FALLBACK_BACKUP_URL]
+      : [url];
 
   for (const candidateUrl of candidates) {
     try {
-      const sep = candidateUrl.includes('?') ? '&' : '?';
-      const bustUrl = `${candidateUrl}${sep}v=${Date.now()}`;
-      let response: globalThis.Response;
-      try {
-        response = await fetch(bustUrl, { cache: 'no-store' });
-      } catch {
-        response = await fetch(bustUrl);
-      }
+      const response = await fetch(candidateUrl);
       if (!response.ok) continue;
 
       const rawText = await response.text();
-      const trimmed = rawText.replace(/^\uFEFF/, '').trim();
-      if (!trimmed || trimmed.startsWith('<')) continue;
+      const data = parseCatalogJsonText(rawText) as { products?: unknown; exportedAt?: unknown } | unknown[] | null;
+      if (!data) continue;
 
-      const data = JSON.parse(trimmed) as { products?: unknown; exportedAt?: unknown } | unknown[];
-      const extracted = Array.isArray(data)
+      const items = Array.isArray(data)
         ? data
         : data && typeof data === 'object' && Array.isArray(data.products)
           ? data.products
           : null;
 
-      if (!extracted || extracted.length === 0) continue;
+      if (!items || items.length === 0) continue;
 
       const products: Product[] = [];
-      for (const item of extracted) {
+      for (const item of items) {
         if (!item || typeof item !== 'object') continue;
         try {
           products.push(normalizeProduct(item as Partial<Product>));
@@ -7522,75 +7573,60 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    let remoteApplied = false;
 
-    const loadCachedWhileFetching = async () => {
+    const loadCatalogInRam = async () => {
+      const catalogUrls = [AUTO_BACKUP_URL, PREVIEW_ASSET_BACKUP_URL];
+
+      for (const catalogUrl of catalogUrls) {
+        try {
+          const response = await fetch(catalogUrl);
+          if (!response.ok) continue;
+
+          const rawText = await response.text();
+          const data = parseCatalogJsonText(rawText) as { products?: unknown } | unknown[] | null;
+          if (!data) continue;
+
+          const items = Array.isArray(data)
+            ? data
+            : data && typeof data === 'object' && Array.isArray(data.products)
+              ? data.products
+              : null;
+
+          if (Array.isArray(items) && items.length > 0) {
+            const loadedProducts: Product[] = [];
+            for (const item of items) {
+              if (!item || typeof item !== 'object') continue;
+              try {
+                loadedProducts.push(normalizeProduct(item as Partial<Product>));
+              } catch {
+                // skip malformed single item without breaking the full catalog
+              }
+            }
+
+            if (loadedProducts.length > 0) {
+              if (active) {
+                setProducts(loadedProducts);
+              }
+              return;
+            }
+          }
+        } catch (e) {
+          console.warn(e);
+        }
+      }
+
+      // Fallback only if remote JSON could not be reached
       try {
         const storedState = await readCurrentStoredCatalog();
-        if (!active || remoteApplied) return;
-        if (storedState.products && storedState.products.length > 0) {
+        if (active && storedState.products && storedState.products.length > 0) {
           setProducts(storedState.products);
         }
       } catch (e) {
-        // Ignore storage errors in Safari Private / Incognito; SEED_PRODUCTS stays visible
         console.warn(e);
       }
     };
 
-    const loadFromPublicJson = async () => {
-      try {
-        const response = await fetch('/json.txt');
-        if (response.ok) {
-          const rawText = await response.text();
-          const trimmed = rawText.replace(/^\uFEFF/, '').trim();
-          if (trimmed && !trimmed.startsWith('<')) {
-            const data = JSON.parse(trimmed) as { products?: unknown } | unknown[];
-            const extracted = Array.isArray(data)
-              ? data
-              : data && typeof data === 'object' && Array.isArray(data.products)
-                ? data.products
-                : null;
-
-            if (extracted && extracted.length > 0) {
-              const loadedProducts: Product[] = [];
-              for (const item of extracted) {
-                if (!item || typeof item !== 'object') continue;
-                try {
-                  loadedProducts.push(normalizeProduct(item as Partial<Product>));
-                } catch {
-                  // skip malformed single item without breaking the full catalog
-                }
-              }
-
-              if (loadedProducts.length > 0) {
-                // Keep loaded /json.txt products purely in RAM (never save 5.5MB to localStorage or IndexedDB)
-                remoteApplied = true;
-                if (active) {
-                  setProducts(loadedProducts);
-                }
-                return;
-              }
-            }
-          }
-        }
-      } catch (e) {
-        console.warn(e);
-      }
-
-      // Fallback to local catalog / SEED_PRODUCTS if /json.txt is unavailable
-      try {
-        const catalog = await loadLocalCatalog();
-        if (active && !remoteApplied && catalog.length > 0) {
-          setProducts(catalog);
-        }
-      } catch (e) {
-        // Keep SEED_PRODUCTS visible so the storefront is never blank
-        console.warn(e);
-      }
-    };
-
-    void loadCachedWhileFetching();
-    void loadFromPublicJson();
+    void loadCatalogInRam();
 
     return () => {
       active = false;
