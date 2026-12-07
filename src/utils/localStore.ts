@@ -266,6 +266,7 @@ async function writeIdbCatalogRaw(products: Product[]): Promise<void> {
 }
 
 export const PUBLIC_BACKUP_URL = '/json.txt';
+export const LS_CLEARED_KEY = 'novapicks_catalog_cleared';
 
 export async function fetchPublicBackupCatalog(
   url: string = PUBLIC_BACKUP_URL
@@ -274,22 +275,20 @@ export async function fetchPublicBackupCatalog(
     const response = await fetch(url, { cache: 'no-store' });
     if (!response.ok) return null;
 
-    const text = await response.text();
-    const trimmed = text.trim();
+    const rawText = await response.text();
+    const trimmed = rawText.replace(/^\uFEFF/, '').trim();
     if (!trimmed || trimmed.startsWith('<')) return null;
 
-    const parsed = JSON.parse(trimmed) as unknown;
-    const rawItems = Array.isArray(parsed)
-      ? parsed
-      : parsed &&
-          typeof parsed === 'object' &&
-          Array.isArray((parsed as { products?: unknown }).products)
-        ? (parsed as { products: unknown[] }).products
+    const data = JSON.parse(trimmed) as { products?: unknown } | unknown[];
+    const extracted = Array.isArray(data)
+      ? data
+      : data && typeof data === 'object' && Array.isArray(data.products)
+        ? data.products
         : null;
 
-    if (!rawItems || rawItems.length === 0) return null;
+    if (!extracted || extracted.length === 0) return null;
 
-    const validItems = rawItems.filter(
+    const validItems = extracted.filter(
       (item): item is Partial<Product> => Boolean(item && typeof item === 'object')
     );
     if (validItems.length === 0) return null;
@@ -373,11 +372,37 @@ export async function loadLocalCatalog(): Promise<Product[]> {
     return lsProducts;
   }
 
+  let clearedByOwner = false;
+  try {
+    clearedByOwner = localStorage.getItem(LS_CLEARED_KEY) === 'true';
+  } catch {
+    // ignore
+  }
+
   if (idbAvailable && idbRaw !== undefined) {
     if (idbRaw.length > 0) {
-      return idbRaw.map(normalizeProduct);
+      const normalizedIdb = idbRaw.map(normalizeProduct);
+      const onlyDemoSeeds =
+        normalizedIdb.length < 20 &&
+        normalizedIdb.every((p) => typeof p.id === 'string' && p.id.startsWith('seed-'));
+
+      if (onlyDemoSeeds) {
+        const remoteUpgrade = await fetchPublicBackupCatalog(PUBLIC_BACKUP_URL);
+        if (remoteUpgrade && remoteUpgrade.length > 0) {
+          try {
+            await writeIdbCatalogRaw(remoteUpgrade);
+            localStorage.setItem(LS_INIT_KEY, 'true');
+            localStorage.removeItem(LS_CLEARED_KEY);
+          } catch {
+            // ignore
+          }
+          return remoteUpgrade;
+        }
+      }
+
+      return normalizedIdb;
     }
-    if (lsInitialized) {
+    if (clearedByOwner || lsInitialized) {
       return [];
     }
   }
@@ -397,6 +422,9 @@ export async function loadLocalCatalog(): Promise<Product[]> {
   }
   try {
     localStorage.setItem(LS_INIT_KEY, 'true');
+    if (initialProducts.length > 0) {
+      localStorage.removeItem(LS_CLEARED_KEY);
+    }
   } catch {
     // ignore
   }
@@ -409,6 +437,9 @@ export async function saveLocalCatalog(products: Product[]): Promise<void> {
     try {
       localStorage.setItem(LS_INIT_KEY, 'true');
       localStorage.removeItem(LS_PRODUCTS_KEY);
+      if (products.length > 0) {
+        localStorage.removeItem(LS_CLEARED_KEY);
+      }
     } catch {
       // ignore tiny flag write issues
     }
@@ -658,6 +689,11 @@ export async function deleteLocalProduct(id: string): Promise<Product[]> {
 
 export async function clearAllLocalProducts(): Promise<Product[]> {
   await saveLocalCatalog([]);
+  try {
+    localStorage.setItem(LS_CLEARED_KEY, 'true');
+  } catch {
+    // ignore
+  }
   return [];
 }
 
