@@ -7519,41 +7519,84 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+    let remoteApplied = false;
 
-    (async () => {
-      // 1. Immediately reflect any locally saved IndexedDB products first
+    const loadCachedWhileFetching = async () => {
       try {
         const storedState = await readCurrentStoredCatalog();
-        if (!active) return;
-        if (storedState.clearedByOwner && storedState.products !== null && storedState.products.length === 0) {
-          setProducts([]);
-          return;
-        }
+        if (!active || remoteApplied) return;
         if (storedState.products && storedState.products.length > 0) {
           setProducts(storedState.products);
         }
       } catch {
         // Ignore storage errors in Incognito/restricted WebViews; SEED_PRODUCTS stays visible
       }
+    };
 
-      // 2. Simultaneously load/sync from /json.txt?v=Date.now() & update React state immediately
+    const loadFromPublicJson = async () => {
       try {
-        const catalog = await loadLocalCatalog();
-        if (active && catalog.length > 0) {
-          setProducts(catalog);
-        } else if (active && catalog.length === 0) {
-          const imported = await fetchAndImportAutoBackup(AUTO_BACKUP_URL);
-          if (active && imported && imported.length > 0) {
-            setProducts(imported);
+        const url = '/json.txt?t=' + Date.now();
+        let response: globalThis.Response;
+        try {
+          response = await fetch(url, { cache: 'no-store' });
+        } catch {
+          response = await fetch(url);
+        }
+
+        if (response.ok) {
+          const rawText = await response.text();
+          const trimmed = rawText.replace(/^\uFEFF/, '').trim();
+          if (trimmed && !trimmed.startsWith('<')) {
+            const data = JSON.parse(trimmed) as { products?: unknown } | unknown[];
+            const extracted = Array.isArray(data)
+              ? data
+              : data && typeof data === 'object' && Array.isArray(data.products)
+                ? data.products
+                : null;
+
+            if (extracted && extracted.length > 0) {
+              const normalized: Product[] = [];
+              for (const item of extracted) {
+                if (!item || typeof item !== 'object') continue;
+                try {
+                  normalized.push(normalizeProduct(item as Partial<Product>));
+                } catch {
+                  // skip malformed single item without breaking the full catalog
+                }
+              }
+
+              if (normalized.length > 0) {
+                remoteApplied = true;
+                if (active) {
+                  setProducts(normalized);
+                }
+                try {
+                  await saveLocalCatalog(normalized);
+                } catch {
+                  // Restricted Incognito/WebView: keep live React state updated even if disk write fails
+                }
+                return;
+              }
+            }
           }
         }
       } catch {
-        const imported = await fetchAndImportAutoBackup(AUTO_BACKUP_URL);
-        if (active && imported && imported.length > 0) {
-          setProducts(imported);
-        }
+        // Network or JSON parse failure; fall back cleanly below
       }
-    })();
+
+      // Fallback to local catalog / secondary backup / SEED_PRODUCTS if /json.txt is unavailable
+      try {
+        const catalog = await loadLocalCatalog();
+        if (active && !remoteApplied && catalog.length > 0) {
+          setProducts(catalog);
+        }
+      } catch {
+        // Keep SEED_PRODUCTS visible so the storefront is never blank
+      }
+    };
+
+    void loadCachedWhileFetching();
+    void loadFromPublicJson();
 
     return () => {
       active = false;
