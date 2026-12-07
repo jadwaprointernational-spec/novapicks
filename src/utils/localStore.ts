@@ -116,61 +116,128 @@ function parseStringList(raw: unknown, max = 6): string[] {
 }
 
 function normalizeProduct(p: Partial<Product>): Product {
+  const rawAny = p as Partial<Product> & {
+    offers?: unknown;
+    reviewsCount?: unknown;
+  };
   const seedMatch = p.id ? SEED_PRODUCTS.find((s) => s.id === p.id) : undefined;
 
-  const rawOffers: StoreOffer[] =
-    Array.isArray(p.storeOffers) && p.storeOffers.length > 0
-      ? p.storeOffers.filter((o) => VALID_STORES.has(o.storeName))
+  const candidateOffers = Array.isArray(p.storeOffers)
+    ? p.storeOffers
+    : Array.isArray(rawAny.offers)
+      ? rawAny.offers
+      : null;
+
+  const parsedOffers: StoreOffer[] = candidateOffers
+    ? candidateOffers
+        .map((item) => {
+          if (!item || typeof item !== 'object') return null;
+          const o = item as { storeName?: unknown; priceUsd?: unknown; affiliateUrl?: unknown };
+          const rawStore = String(o.storeName || '').trim();
+          const matchedStore =
+            GLOBAL_STORES.find((s) => s.toLowerCase() === rawStore.toLowerCase()) ||
+            (VALID_STORES.has(rawStore as StoreName) ? (rawStore as StoreName) : null);
+          if (!matchedStore) return null;
+          const price = Number(o.priceUsd);
+          const url = sanitizeSafeUrl(o.affiliateUrl, false) || 'https://www.amazon.com';
+          return {
+            storeName: matchedStore,
+            priceUsd: Number.isFinite(price) && price > 0 ? Number(price.toFixed(2)) : 49,
+            affiliateUrl: url,
+          };
+        })
+        .filter((o): o is StoreOffer => Boolean(o))
+    : [];
+
+  const fallbackStore: StoreName =
+    p.storeName && VALID_STORES.has(p.storeName) ? p.storeName : 'Amazon';
+  const fallbackPrice =
+    Number.isFinite(Number(p.priceUsd)) && Number(p.priceUsd) > 0
+      ? Number(Number(p.priceUsd).toFixed(2))
+      : 49;
+  const fallbackUrl = sanitizeSafeUrl(p.affiliateUrl, false) || 'https://www.amazon.com';
+
+  const offers: StoreOffer[] =
+    parsedOffers.length > 0
+      ? parsedOffers
       : seedMatch?.storeOffers && seedMatch.storeOffers.length > 0
         ? seedMatch.storeOffers
-        : p.storeName && VALID_STORES.has(p.storeName) && p.priceUsd && p.affiliateUrl
-          ? [{ storeName: p.storeName, priceUsd: p.priceUsd, affiliateUrl: p.affiliateUrl }]
-          : [];
+        : [{ storeName: fallbackStore, priceUsd: fallbackPrice, affiliateUrl: fallbackUrl }];
 
-  const offers = rawOffers.length > 0 ? rawOffers : seedMatch?.storeOffers || [];
   const sorted = [...offers].sort((a, b) => a.priceUsd - b.priceUsd);
   const best = sorted[0];
 
+  const nameEn =
+    typeof p.nameEn === 'string' && p.nameEn.trim()
+      ? p.nameEn.trim()
+      : typeof p.nameAr === 'string' && p.nameAr.trim()
+        ? p.nameAr.trim()
+        : 'NovaPicks Curated Product';
+  const nameAr =
+    typeof p.nameAr === 'string' && p.nameAr.trim() ? p.nameAr.trim() : nameEn;
+
+  const rawCategory =
+    typeof p.category === 'string' ? (p.category.trim().toLowerCase() as CategoryId) : 'smart-home';
+  const category: CategoryId = VALID_CATEGORIES.has(rawCategory) ? rawCategory : 'smart-home';
+
+  const parsedRating = Number(p.rating);
+  const rating =
+    Number.isFinite(parsedRating) && parsedRating >= 1 && parsedRating <= 5
+      ? Number(parsedRating.toFixed(1))
+      : 4.8;
+
+  const parsedReviewCount = Number(p.reviewCount ?? rawAny.reviewsCount);
+  const reviewCount =
+    Number.isFinite(parsedReviewCount) && parsedReviewCount > 0
+      ? Math.round(parsedReviewCount)
+      : 120;
+
+  const prosEn = parseStringList(p.prosEn, 6);
+  const prosAr = parseStringList(p.prosAr, 6);
+  const consEn = parseStringList(p.consEn, 6);
+  const consAr = parseStringList(p.consAr, 6);
+  const highlightsEn = parseStringList(p.highlightsEn, 3);
+  const highlightsAr = parseStringList(p.highlightsAr, 3);
+
   return {
     id:
-      p.id ||
-      `np-${
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID().slice(0, 8)
-          : Math.random().toString(36).slice(2, 10)
-      }`,
-    slug: p.slug || 'novapicks-item',
-    nameEn: p.nameEn || 'NovaPicks Curated Product',
-    nameAr: p.nameAr || p.nameEn || 'منتج مختار من نوفا بيكس',
-    category: VALID_CATEGORIES.has(p.category as CategoryId)
-      ? (p.category as CategoryId)
-      : 'smart-home',
-    descriptionEn: p.descriptionEn || '',
-    descriptionAr: p.descriptionAr || '',
+      typeof p.id === 'string' && p.id.trim()
+        ? p.id.trim()
+        : `np-${
+            typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+              ? crypto.randomUUID().slice(0, 8)
+              : Math.random().toString(36).slice(2, 10)
+          }`,
+    slug:
+      typeof p.slug === 'string' && p.slug.trim()
+        ? p.slug.trim()
+        : slugify(nameEn),
+    nameEn,
+    nameAr,
+    category,
+    descriptionEn: typeof p.descriptionEn === 'string' ? p.descriptionEn : '',
+    descriptionAr: typeof p.descriptionAr === 'string' ? p.descriptionAr : '',
     whyPickedEn: p.whyPickedEn || seedMatch?.whyPickedEn || p.descriptionEn || '',
     whyPickedAr: p.whyPickedAr || seedMatch?.whyPickedAr || p.descriptionAr || '',
-    prosEn:
-      Array.isArray(p.prosEn) && p.prosEn.length > 0
-        ? p.prosEn
-        : seedMatch?.prosEn || p.highlightsEn || [],
-    prosAr:
-      Array.isArray(p.prosAr) && p.prosAr.length > 0
-        ? p.prosAr
-        : seedMatch?.prosAr || p.highlightsAr || [],
-    consEn: Array.isArray(p.consEn) && p.consEn.length > 0 ? p.consEn : seedMatch?.consEn || [],
-    consAr: Array.isArray(p.consAr) && p.consAr.length > 0 ? p.consAr : seedMatch?.consAr || [],
+    prosEn: prosEn.length > 0 ? prosEn : seedMatch?.prosEn || highlightsEn,
+    prosAr: prosAr.length > 0 ? prosAr : seedMatch?.prosAr || highlightsAr,
+    consEn: consEn.length > 0 ? consEn : seedMatch?.consEn || [],
+    consAr: consAr.length > 0 ? consAr : seedMatch?.consAr || [],
     setupGuideEn:
       typeof p.setupGuideEn === 'string' ? p.setupGuideEn : seedMatch?.setupGuideEn || '',
     setupGuideAr:
       typeof p.setupGuideAr === 'string' ? p.setupGuideAr : seedMatch?.setupGuideAr || '',
-    highlightsEn: Array.isArray(p.highlightsEn) ? p.highlightsEn : [],
-    highlightsAr: Array.isArray(p.highlightsAr) ? p.highlightsAr : [],
-    priceUsd: best ? best.priceUsd : Number(p.priceUsd) || 49,
-    originalPriceUsd: p.originalPriceUsd,
-    rating: Number(p.rating) || 4.8,
-    reviewCount: Number(p.reviewCount) || 120,
-    storeName: best ? best.storeName : (p.storeName as StoreName) || 'Amazon',
-    affiliateUrl: best ? best.affiliateUrl : p.affiliateUrl || 'https://www.amazon.com',
+    highlightsEn: highlightsEn.length > 0 ? highlightsEn : prosEn.slice(0, 3),
+    highlightsAr: highlightsAr.length > 0 ? highlightsAr : prosAr.slice(0, 3),
+    priceUsd: best ? best.priceUsd : fallbackPrice,
+    originalPriceUsd:
+      Number.isFinite(Number(p.originalPriceUsd)) && Number(p.originalPriceUsd) > 0
+        ? Number(p.originalPriceUsd)
+        : undefined,
+    rating,
+    reviewCount,
+    storeName: best ? best.storeName : fallbackStore,
+    affiliateUrl: best ? best.affiliateUrl : fallbackUrl,
     storeOffers: offers,
     cheaperAlternativeUrl:
       p.cheaperAlternativeUrl !== undefined
@@ -196,14 +263,14 @@ function normalizeProduct(p: Partial<Product>): Product {
       p.expertUrl !== undefined
         ? sanitizeSafeUrl(p.expertUrl, false) || undefined
         : seedMatch?.expertUrl,
-    imageUrl: p.imageUrl || '',
-    videoUrl: p.videoUrl,
+    imageUrl: typeof p.imageUrl === 'string' ? p.imageUrl : '',
+    videoUrl: typeof p.videoUrl === 'string' ? p.videoUrl : undefined,
     illustrationKey: p.illustrationKey,
     isProductOfTheDay: Boolean(p.isProductOfTheDay),
     isWeeklyTrend: Boolean(p.isWeeklyTrend),
     isEditorsChoice: Boolean(p.isEditorsChoice),
-    createdAt: p.createdAt || new Date().toISOString(),
-    updatedAt: p.updatedAt || new Date().toISOString(),
+    createdAt: typeof p.createdAt === 'string' && p.createdAt ? p.createdAt : new Date().toISOString(),
+    updatedAt: typeof p.updatedAt === 'string' && p.updatedAt ? p.updatedAt : new Date().toISOString(),
   };
 }
 
@@ -216,25 +283,59 @@ function openCatalogDb(): Promise<IDBDatabase> {
   if (idbPromise) return idbPromise;
 
   idbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(IDB_NAME, IDB_VERSION);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(IDB_STORE_NAME)) {
-        db.createObjectStore(IDB_STORE_NAME);
-      }
-    };
-    request.onsuccess = () => {
-      const db = request.result;
-      db.onversionchange = () => {
-        db.close();
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
         idbPromise = null;
+        reject(new Error('IndexedDB open timed out.'));
+      }
+    }, 1500);
+
+    try {
+      const request = indexedDB.open(IDB_NAME, IDB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(IDB_STORE_NAME)) {
+          db.createObjectStore(IDB_STORE_NAME);
+        }
       };
-      resolve(db);
-    };
-    request.onerror = () => {
-      idbPromise = null;
-      reject(request.error || new Error('Failed to open IndexedDB.'));
-    };
+      request.onsuccess = () => {
+        if (settled) {
+          request.result.close();
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        const db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          idbPromise = null;
+        };
+        resolve(db);
+      };
+      request.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        idbPromise = null;
+        reject(request.error || new Error('Failed to open IndexedDB.'));
+      };
+      request.onblocked = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        idbPromise = null;
+        reject(new Error('IndexedDB open blocked.'));
+      };
+    } catch (err) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        idbPromise = null;
+        reject(err instanceof Error ? err : new Error('Failed to initialize IndexedDB.'));
+      }
+    }
   });
 
   return idbPromise;
@@ -290,7 +391,14 @@ async function fetchPublicBackupPayload(
   url: string = PUBLIC_BACKUP_URL
 ): Promise<RemoteCatalogPayload | null> {
   try {
-    const response = await fetch(url, { cache: 'no-store' });
+    const sep = url.includes('?') ? '&' : '?';
+    const bustUrl = `${url}${sep}v=${Date.now()}`;
+    let response: Response;
+    try {
+      response = await fetch(bustUrl, { cache: 'no-store' });
+    } catch {
+      response = await fetch(bustUrl);
+    }
     if (!response.ok) return null;
 
     const rawText = await response.text();
@@ -306,12 +414,17 @@ async function fetchPublicBackupPayload(
 
     if (!extracted || extracted.length === 0) return null;
 
-    const validItems = extracted.filter(
-      (item): item is Partial<Product> => Boolean(item && typeof item === 'object')
-    );
-    if (validItems.length === 0) return null;
+    const products: Product[] = [];
+    for (const item of extracted) {
+      if (!item || typeof item !== 'object') continue;
+      try {
+        products.push(normalizeProduct(item as Partial<Product>));
+      } catch {
+        // skip single malformed entry instead of aborting entire catalog
+      }
+    }
+    if (products.length === 0) return null;
 
-    const products = validItems.map(normalizeProduct);
     const exportedAt =
       !Array.isArray(data) &&
       data &&
