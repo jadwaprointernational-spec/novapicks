@@ -256,14 +256,14 @@ export function AdminModal({
         .slice(0, 3)
         .map((b) => `• ${b}`)
         .join('\n');
-      setBroadcastSubject(`✨ ترشيح نوفا بيكس الذكي: ${selected.nameAr} (أفضل سعر $${best.priceUsd})`);
+      setBroadcastSubject(`✨ ترشيح نوفا بيكس الذكي: ${selected.nameAr} (السعر وقت الإدراج $${best.priceUsd})`);
       setBroadcastBody(
         `مرحباً،\n\nاخترنا لك اليوم منتجاً عملياً مميزاً لحياتك اليومية من منصة نوفا بيكس (NovaPicks):\n\n` +
           `📌 المنتج: ${selected.nameAr}\n` +
-          `💰 أفضل سعر موثوق حالياً: $${best.priceUsd} عبر ${best.storeName}\n` +
+          `💰 السعر وقت الإدراج (قابل للتغيير): $${best.priceUsd} عبر ${best.storeName}\n` +
           (imageLink ? `🖼️ رابط صورة المنتج: ${imageLink}\n` : '') +
           `\nأهم الفوائد لحياتك اليومية:\n${bullets || `• ${selected.descriptionAr}`}\n\n` +
-          `🔎 اطلع على المراجعة الكاملة والعيوب الصريحة وطريقة التشغيل ومقارنة الأسعار عبر الرابط المباشر:\n${productLink}\n\n` +
+          `🔎 اطلع على المراجعة الكاملة والعيوب الصريحة وطريقة التشغيل وتحقق من السعر الحالي في صفحة التاجر:\n${productLink}\n\n` +
           `مع تحيات فريق NovaPicks — شعارنا الشفافية والصدق.`
       );
     } else {
@@ -274,15 +274,15 @@ export function AdminModal({
         .map((b) => `• ${b}`)
         .join('\n');
       setBroadcastSubject(
-        `✨ NovaPicks Smart Find: ${selected.nameEn} (Best Price $${best.priceUsd})`
+        `✨ NovaPicks Smart Find: ${selected.nameEn} ($${best.priceUsd} when listed)`
       );
       setBroadcastBody(
         `Hi there,\n\nHere is today's handpicked daily-life gadget from NovaPicks:\n\n` +
           `📌 Product: ${selected.nameEn}\n` +
-          `💰 Lowest Verified Price: $${best.priceUsd} on ${best.storeName}\n` +
+          `💰 Price when listed (subject to change): $${best.priceUsd} on ${best.storeName}\n` +
           (imageLink ? `🖼️ Product Image: ${imageLink}\n` : '') +
           `\nWhy it helps your daily routine:\n${bullets || `• ${selected.descriptionEn}`}\n\n` +
-          `🔎 Read our full honest review (including cons, setup guide & live store comparison):\n${productLink}\n\n` +
+          `🔎 Read our full honest breakdown (including cons, setup guide & current merchant link):\n${productLink}\n\n` +
           `Transparency & Honesty First,\nThe NovaPicks Team`
       );
     }
@@ -1290,11 +1290,11 @@ export function AdminModal({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-xs font-bold text-[#FACC15]">
                         {lang === 'ar'
-                          ? 'مقارنة أسعار المتاجر العالمية (أدخل السعر ورابط العمولة للمتاجر المتوفرة — يختار النظام أقل سعر تلقائياً)'
-                          : 'Global Store Price Comparison (Enter Price & Affiliate URL for available stores — Best Price is auto-detected)'}
+                          ? 'روابط المتاجر والأسعار وقت الإدراج (أدخل السعر ورابط العمولة للمتاجر المتوفرة)'
+                          : 'Merchant Offers & Listed Prices (Enter Price & Affiliate URL for available stores)'}
                       </h3>
-                      <span className="text-[11px] font-semibold text-[#10B981]">
-                        {t.bestPriceBadge}
+                      <span className="text-[11px] font-medium text-slate-300">
+                        {t.priceWhenListed}
                       </span>
                     </div>
 
@@ -1565,15 +1565,15 @@ export function AdminModal({
                     </div>
                   </div>
 
-                  {/* Optional Global Expert Review Consensus */}
+                  {/* Optional Buyer & Product Highlights Summary */}
                   <div className="bg-[#070E22]/75 border border-[#D4AF37]/30 rounded-xl p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-[#E5C158] inline-flex items-center gap-1.5">
                         <span aria-hidden="true">🏅</span>
                         <span>
                           {lang === 'ar'
-                            ? 'تقييم الخبراء ومختبرات الفحص العالمية (اختياري — يظهر تلقائياً عند تعبئته)'
-                            : 'Global Expert Review Consensus (Optional — Auto-displays when filled)'}
+                            ? 'ملخص التقييمات ومزايا المنتج (اختياري — يظهر تلقائياً عند تعبئته)'
+                            : 'Buyer & Product Highlights Summary (Optional — Auto-displays when filled)'}
                         </span>
                       </span>
                     </div>
@@ -1582,8 +1582,8 @@ export function AdminModal({
                       <div>
                         <label className="block text-xs font-semibold text-[#E5C158] mb-1">
                           {lang === 'ar'
-                            ? 'اسم المرجع العالمي الموثوق (مثل NYT Wirecutter أو RTINGS Lab)'
-                            : 'Trusted Lab / Reference Name (e.g. NYT Wirecutter, RTINGS Lab)'}
+                            ? 'ملاحظة مرجعية داخلية (لا تُعرض للزوار)'
+                            : 'Internal Reference Note (Not shown publicly)'}
                         </label>
                         <input
                           type="text"

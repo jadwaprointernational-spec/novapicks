@@ -16,6 +16,7 @@ import {
   Heart,
   Image as ImageIcon,
   Inbox,
+  Info,
   KeyRound,
   Loader2,
   Lock,
@@ -242,8 +243,12 @@ export const COPY: Record<
     mins: string;
     secs: string;
     editorsChoice: string;
+    editorsChoiceFootnote: string;
     trendingTag: string;
     bestPriceBadge: string;
+    priceWhenListed: string;
+    checkPriceCta: string;
+    viewDealCta: string;
     comparePrices: string;
     priceDisclaimer: string;
     fullReview: string;
@@ -344,14 +349,14 @@ export const COPY: Record<
   en: {
     brand: 'NovaPicks',
     heroValueProp:
-      'Transparency & Honesty First — We Search, Analyze, Compare & Expose Hidden Flaws So You Buy the Best.',
+      'Transparency & Honesty First — We Pick, Explain & Reveal Hidden Trade-Offs So You Decide Faster.',
     heroTransparencyNote:
-      "Transparency & Honesty First — We do all the research and price comparison for you; you just choose what suits you best. We may not be the only ones, but we stand out through complete transparency, simplifying choices, and delivering smart solutions effortlessly. Unlike stores that only hype the positives, we honestly reveal hidden drawbacks, explain how to operate each product, and clarify details the manufacturer didn't mention.",
-    heroKicker: 'Global Price Comparison & Independent Curation',
+      "We pick and explain products so you can decide faster. Prices and discounts change often, so please check the current price on the merchant's page before you buy.",
+    heroKicker: 'Curated Picks & Honest Product Breakdowns',
     heroCards: {
-      compareTitle: 'Full Comparison & Time Savings',
+      compareTitle: 'Curated Picks & Merchant Links',
       compareBody:
-        'We do all the research and price comparison across top global stores for you—you simply pick the best deal.',
+        "We pick and explain products so you can decide faster. Prices and discounts change often, so please check the current price on the merchant's page before you buy.",
       exposeTitle: 'Exposing Flaws & Subtle Details',
       exposePrefix:
         'Unlike stores that only hype the positives, we honestly reveal potential flaws, explain how to operate each product, and clarify ',
@@ -359,26 +364,31 @@ export const COPY: Record<
       exposeSuffix: '.',
       smartTitle: 'Simplified Smart Solutions',
       smartBody:
-        'We may not be the only ones, but we stand out through complete transparency, simplifying choices, and delivering smart solutions effortlessly.',
+        'We stand out through complete transparency, simplifying choices, and delivering practical everyday solutions effortlessly.',
     },
     productOfDayTitle: 'Product of the Day',
     trendingTitle: 'Hot Trending This Week',
     trendingTopPicksTitle: '🔥 Trending & Top Picks',
     showInTrendingLabel: 'Show in Trending (عرض في قسم الترند)',
     allFilterShort: 'All',
-    dealEndsIn: 'Deal ends in',
+    dealEndsIn: '',
     hours: 'h',
     mins: 'm',
     secs: 's',
-    editorsChoice: "Editor's Choice",
+    editorsChoice: 'NovaPicks Pick',
+    editorsChoiceFootnote:
+      'NovaPicks Pick is based on value, specs, and buyer ratings at the time of curation.',
     trendingTag: 'Hot Trend',
-    bestPriceBadge: '🏆 Best Price',
-    comparePrices: 'Global Price Comparison',
+    bestPriceBadge: 'Price when listed (subject to change)',
+    priceWhenListed: 'Price when listed (subject to change)',
+    checkPriceCta: 'Check Price on',
+    viewDealCta: 'View Deal on',
+    comparePrices: 'Merchant Offers',
     priceDisclaimer:
-      'Prices are approximate and may vary slightly based on daily store offers and shipping — Click to check the live final price',
+      "Price when listed (subject to change). Prices and discounts change often, so please check the current price on the merchant's page before you buy.",
     fullReview: 'Full Review & All Stores',
-    buyBestNow: 'Buy Best Price',
-    buyAtStore: 'Buy Now',
+    buyBestNow: 'Check Price on',
+    buyAtStore: 'View Deal on',
     pinShare: 'Pin / Share',
     copied: 'Link Copied',
     sharePinterest: 'Pin on Pinterest',
@@ -386,11 +396,11 @@ export const COPY: Record<
     copyLink: 'Copy Product Link',
     allCategories: 'All Picks',
     wishlistFilter: 'Wishlist',
-    searchPlaceholder: 'Search smart home, kitchen, garden, travel gear or store...',
+    searchPlaceholder: 'Search smart home, kitchen, travel gear, smartphones, pets or store...',
     sortFeatured: 'Featured First',
     sortRating: 'Top Rated',
-    sortPriceAsc: 'Best Price: Low to High',
-    sortPriceDesc: 'Best Price: High to Low',
+    sortPriceAsc: 'Listed Price: Low to High',
+    sortPriceDesc: 'Listed Price: High to Low',
     resultsCount: 'curated picks',
     noResultsTitle: 'No matching products found',
     noResultsDesc: 'Try a different keyword, clear your wishlist filter, or reset categories.',
@@ -398,26 +408,27 @@ export const COPY: Record<
     watchVideo: 'Watch Demo',
     viewPhoto: 'View Photo',
     reviews: 'reviews',
-    savePercent: 'Save',
+    savePercent: 'Difference',
     whyWePicked: 'Why We Picked It',
     prosLabel: 'Pros & Highlights',
     consLabel: 'Honest Cons & Manufacturer Omissions',
     setupGuideLabel: 'How It Works & Setup Guide',
-    globalStoreComparison: 'Live Store Price Comparison',
-    lowestVerified: 'Lowest price verified across global marketplaces',
-    editorialTitle: 'Independently vetted quality, transparently compared worldwide',
+    globalStoreComparison: 'Available Merchant Offers',
+    lowestVerified:
+      "Price when listed (subject to change) — check the current price on the merchant's page before you buy.",
+    editorialTitle: 'Independently curated picks with honest product breakdowns',
     editorialBody:
-      'Every NovaPicks recommendation compares live pricing across Amazon, eBay, AliExpress, Temu, and Walmart—automatically highlighting the lowest verified retail offer so you never overpay.',
+      'We pick and explain products so you can decide faster. Each recommendation links to major retail marketplaces such as Amazon, eBay, AliExpress, Temu, and Walmart—prices and discounts change often, so always verify the current price on the merchant’s page before buying.',
     aboutUs: 'About Us',
     privacyPolicy: 'Privacy Policy',
     disclosureTitle: 'Affiliate Disclosure',
     disclosureBody:
-      'NovaPicks is reader-supported. When you buy through links on our site, we may earn an affiliate commission at no extra cost to you. Store prices and availability are updated regularly.',
+      'NovaPicks is reader-supported. When you buy through links on our site, we may earn an affiliate commission at no extra cost to you. Listed prices reflect the amount observed at the time of listing and may change on the merchant’s page.',
     aboutBody:
-      'NovaPicks is an independent global product research and price-comparison hub dedicated to saving shoppers hours of research. Our editorial team vets smart home hardware, kitchen innovations, indoor gardening tools, outdoor travel gear, and mobile tech—then matches each pick against major international retail marketplaces to highlight the lowest verified price.',
+      'NovaPicks is an independent product curation and buyer-guide hub dedicated to saving shoppers hours of research. We pick and explain smart home hardware, kitchen tools, travel gear, mobile tech, and pet essentials—highlighting pros, potential drawbacks, setup tips, and merchant links so you can decide faster.',
     privacyBody:
       'NovaPicks respects your privacy. Your Wishlist favorites and language/currency preferences remain stored locally on your device. Outbound store links carry standard affiliate referral parameters to partner retail marketplaces (Amazon, eBay, AliExpress, Temu, Walmart). We do not sell personal data to third parties.',
-    copyright: '© 2026 NovaPicks. Global Price Comparison & Curated Smart Picks.',
+    copyright: '© 2026 NovaPicks. Curated Smart Picks & Honest Product Guides.',
     adminTitle: 'Owner Store Console',
     adminSetupTitle: 'Claim Owner Password',
     adminSetupSubtitle:
@@ -434,9 +445,9 @@ export const COPY: Record<
     seoTab: 'SEO & Sitemap',
     logout: 'Lock',
     close: 'Close',
-    conciergeTitle: '🎯 Request Any Product — Register for Free & Let Us Find You the Lowest Global Price!',
+    conciergeTitle: '🎯 Request Any Product — Register for Free & Let Us Help Track It Down!',
     conciergeSubtitle:
-      'Tell us what gadget or gear you want. Join for free and our price-scouting team will hunt across Amazon, eBay, AliExpress, Temu, and Walmart for the lowest verified deal.',
+      'Tell us what gadget or gear you want. Join for free and our curation team will search Amazon, eBay, AliExpress, Temu, and Walmart for matching options.',
     conciergeNameLabel: 'Your Name',
     conciergeEmailLabel: 'Email (Free Registration)',
     conciergeProductLabel: 'Product Name or Specs',
@@ -444,22 +455,23 @@ export const COPY: Record<
     conciergeSubmitBtn: 'Register Free & Request Deal',
     conciergeSuccessTitle: 'Request Received & Registered!',
     conciergeSuccessBody:
-      'Our scouting team is checking all six global marketplaces. Once verified, the winning deal will appear in Deals Sourced by Visitor Request.',
-    fulfilledDealsTitle: 'Deals Sourced by Visitor Request',
-    fulfilledDealsSubtitle: 'Real global lowest-price deals recently found for registered shoppers',
+      'Our curation team is checking merchant listings. Once added, the product link will appear in Picks Sourced by Visitor Request.',
+    fulfilledDealsTitle: 'Picks Sourced by Visitor Request',
+    fulfilledDealsSubtitle:
+      'Recent product listings found for registered shoppers (listed price subject to change)',
     requestedBy: 'Requested by',
     targetBudget: 'Budget',
-    foundBestPrice: 'Found Price',
-    cheaperAltBtn: '💸 Cheaper Alternatives',
+    foundBestPrice: 'Listed Price',
+    cheaperAltBtn: '💸 Budget Alternatives',
     premiumAltBtn: '👑 Premium / Pro Versions',
     priceAlternativesLabel: 'Price-Tier Alternatives',
     markFulfilledBtn: '✅ Offer Found',
     fulfilledStatus: 'Fulfilled',
     pendingStatus: 'Pending',
     newsletterTitle:
-      '📬 Never Miss a Genius Find — Subscribe for Free to Get Handpicked Daily-Life Gadgets, Honest Reviews & Best Deals Sent Straight to Your Inbox!',
+      '📬 Never Miss a Genius Find — Subscribe for Free to Get Handpicked Daily-Life Gadgets & Honest Reviews Sent Straight to Your Inbox!',
     newsletterSubtitle:
-      'One concise digest whenever we uncover a standout daily-life gadget—complete with honest drawbacks, setup notes, and the lowest verified price.',
+      'One concise digest whenever we uncover a standout daily-life gadget—complete with honest drawbacks, setup notes, and merchant links.',
     newsletterEmailPlaceholder: 'Enter your email address...',
     newsletterSubscribeBtn: 'Subscribe Free',
     newsletterSuccess: 'Subscribed! Welcome to NovaPicks VIP Smart Finds.',
@@ -475,21 +487,21 @@ export const COPY: Record<
     newsletterSubjectLabel: 'Email Subject',
     newsletterMessageLabel: 'Generated Product Newsletter Draft',
     newsletterEmpty: 'No newsletter subscribers yet.',
-    expertConsensusTitle: 'Expert Review Consensus',
-    expertConsensusShort: 'Expert Review Consensus',
-    expertSourceLink: 'Read Lab Source',
+    expertConsensusTitle: 'Buyer & Product Highlights Summary',
+    expertConsensusShort: 'Buyer & Product Highlights Summary',
+    expertSourceLink: '',
   },
   ar: {
     brand: 'نوفا بيكس',
     heroValueProp:
-      'شعارنا الشفافية والصدق... نبحث، نحلل، نقارن، ونكشف العيوب لتقرر وتشتري الأفضل.',
+      'شعارنا الشفافية والصدق... ننتقي المنتجات، نشرح مزاياها، ونكشف عيوبها لتقرر بسرعة وتشتري بثقة.',
     heroTransparencyNote:
-      'شعارنا الشفافية والصدق — نقوم بكل البحث والمقارنة نيابةً عنك، وعليك فقط اختيار ما يناسبك. نحن لسنا الوحيدين، ولكننا نتميز عن غيرنا بالتعامل بشفافية مطلقة، وتبسيط الأمور، وتقديم الحلول الذكية بأسهل طريقة؛ وعلى عكس المواقع التي تعرض الإيجابيات فقط، نكشف لك هنا بصدق أي عيوب محتملة، ونشرح طريقة التشغيل، ونوضح لك التفاصيل المهمة التي لم تنبهك إليها الشركة المصنعة.',
-    heroKicker: 'مقارنة الأسعار العالمية والترشيح الذكي',
+      'ننتقي المنتجات ونشرح مزاياها وعيوبها لتقرر بسرعة. الأسعار والخصومات تتغير باستمرار، فتحقق من السعر الحالي في صفحة التاجر قبل الشراء.',
+    heroKicker: 'منتجات مختارة وشروحات صادقة',
     heroCards: {
-      compareTitle: 'مقارنة شاملة وتوفير الوقت',
+      compareTitle: 'انتقاء ذكي وتوفير الوقت',
       compareBody:
-        'نقوم بكل البحث والمقارنة بين أشهر المتاجر العالمية نيابةً عنك، وعليك فقط اختيار ما يناسبك بأفضل سعر.',
+        'ننتقي المنتجات ونشرح مزاياها وعيوبها لتقرر بسرعة. الأسعار والخصومات تتغير باستمرار، فتحقق من السعر الحالي في صفحة التاجر قبل الشراء.',
       exposeTitle: 'كشف العيوب والتفاصيل الدقيقة',
       exposePrefix:
         'على عكس المواقع التي تعرض الإيجابيات فقط، نكشف بصدق أي عيوب محتملة، ونشرح طريقة التشغيل، ونوضح ',
@@ -497,26 +509,31 @@ export const COPY: Record<
       exposeSuffix: '.',
       smartTitle: 'حلول ذكية مبسطة',
       smartBody:
-        'نحن لسنا الوحيدين، ولكننا نتميز بالشفافية المطلقة، وتبسيط الأمور، وتقديم الحلول الذكية التي يتمناها أي شخص بأسهل طريقة.',
+        'نحن نتميز بالشفافية المطلقة، وتبسيط الاختيارات، وتقديم الحلول العملية التي تناسب حياتك اليومية بأسهل طريقة.',
     },
     productOfDayTitle: 'منتج اليوم',
     trendingTitle: 'تريند الأسبوع الساخن',
     trendingTopPicksTitle: '🔥 المنتجات الرائجة والمختارة',
     showInTrendingLabel: 'عرض في قسم الترند (Show in Trending)',
     allFilterShort: 'الكل',
-    dealEndsIn: 'ينتهي العرض خلال',
+    dealEndsIn: '',
     hours: 'س',
     mins: 'د',
     secs: 'ث',
-    editorsChoice: 'اختيار المحررين',
+    editorsChoice: 'ترشيح نوفا بيكس',
+    editorsChoiceFootnote:
+      'يعتمد «ترشيح نوفا بيكس» على القيمة والمواصفات وتقييمات المشترين وقت الاختيار.',
     trendingTag: 'تريند ساخن',
-    bestPriceBadge: '🏆 أفضل سعر',
-    comparePrices: 'مقارنة الأسعار العالمية',
+    bestPriceBadge: 'السعر وقت الإدراج (قابل للتغيير)',
+    priceWhenListed: 'السعر وقت الإدراج (قابل للتغيير)',
+    checkPriceCta: 'تحقق من السعر في',
+    viewDealCta: 'عرض المنتج في',
+    comparePrices: 'عروض المتاجر',
     priceDisclaimer:
-      'الأسعار تقريبية وقد تختلف حسب العروض اليومية للمتجر — اضغط للتحقق من السعر النهائي',
-    fullReview: 'المراجعة الكاملة ومقارنة المتاجر',
-    buyBestNow: 'اشترِ بأفضل سعر',
-    buyAtStore: 'شراء الآن',
+      'السعر وقت الإدراج (قابل للتغيير). الأسعار والخصومات تتغير باستمرار، فتحقق من السعر الحالي في صفحة التاجر قبل الشراء.',
+    fullReview: 'المراجعة الكاملة وجميع المتاجر',
+    buyBestNow: 'تحقق من السعر في',
+    buyAtStore: 'عرض المنتج في',
     pinShare: 'حفظ / مشاركة',
     copied: 'تم نسخ الرابط',
     sharePinterest: 'حفظ على Pinterest',
@@ -524,11 +541,11 @@ export const COPY: Record<
     copyLink: 'نسخ رابط المنتج',
     allCategories: 'كل الترشيحات',
     wishlistFilter: 'المفضلة',
-    searchPlaceholder: 'ابحث في المنزل الذكي، المطبخ، الحدائق، السفر أو المتجر...',
+    searchPlaceholder: 'ابحث في المنزل الذكي، المطبخ، السفر، الهواتف، الحيوانات أو المتجر...',
     sortFeatured: 'الأكثر تميزاً',
     sortRating: 'الأعلى تقييماً',
-    sortPriceAsc: 'أفضل سعر: من الأقل',
-    sortPriceDesc: 'أفضل سعر: من الأعلى',
+    sortPriceAsc: 'السعر المدرج: من الأقل',
+    sortPriceDesc: 'السعر المدرج: من الأعلى',
     resultsCount: 'منتجات مختارة',
     noResultsTitle: 'لم يتم العثور على منتجات مطابقة',
     noResultsDesc: 'جرّب كلمة بحث أخرى أو قم بإلغاء تصفية المفضلة والأقسام.',
@@ -536,26 +553,27 @@ export const COPY: Record<
     watchVideo: 'فيديو المعاينة',
     viewPhoto: 'عرض الصورة',
     reviews: 'تقييم',
-    savePercent: 'وفر',
+    savePercent: 'الفرق',
     whyWePicked: 'لماذا اخترناه؟',
     prosLabel: 'المميزات',
     consLabel: 'عيوب وتنبيهات غير موضحة من المصدر',
     setupGuideLabel: 'طريقة التشغيل والاستخدام الصحيح',
-    globalStoreComparison: 'جدول مقارنة الأسعار بين المتاجر العالمية',
-    lowestVerified: 'أقل سعر موثوق بين المتاجر العالمية',
-    editorialTitle: 'جودة مختبرة بعناية مع مقارنة شفافة للأسعار عالمياً',
+    globalStoreComparison: 'عروض المتاجر المتوفرة',
+    lowestVerified:
+      'السعر وقت الإدراج (قابل للتغيير) — تحقق من السعر الحالي في صفحة التاجر قبل الشراء.',
+    editorialTitle: 'منتجات مختارة بعناية مع شروحات شفافة لمساعدتك على القرار',
     editorialBody:
-      'كل منتج في نوفا بيكس يخضع لمراجعة دقيقة مع مقارنة مباشرة لأسعاره عبر متاجر البيع الفردي العالمية Amazon و eBay و AliExpress و Temu و Walmart لتمييز أقل سعر تلقائياً.',
+      'ننتقي المنتجات ونشرح مزاياها وعيوبها لتقرر بسرعة عبر متاجر مثل Amazon و eBay و AliExpress و Temu و Walmart. الأسعار والخصومات تتغير باستمرار، فتحقق دائماً من السعر الحالي في صفحة التاجر قبل الشراء.',
     aboutUs: 'من نحن',
     privacyPolicy: 'سياسة الخصوصية',
     disclosureTitle: 'إفصاح التسويق بالعمولة',
     disclosureBody:
-      'منصة نوفا بيكس مدعومة من القرّاء. عند شرائك عبر الروابط الموجودة في موقعنا، قد نحصل على عمولة تسويق بالعمولة دون أي تكلفة إضافية عليك.',
+      'منصة نوفا بيكس مدعومة من القرّاء. عند شرائك عبر الروابط الموجودة في موقعنا، قد نحصل على عمولة تسويق بالعمولة دون أي تكلفة إضافية عليك. الأسعار المعروضة هي وقت الإدراج وقد تتغير في صفحة التاجر.',
     aboutBody:
-      'نوفا بيكس منصة عالمية مستقلة للترشيح الذكي ومقارنة الأسعار بشفافية كاملة، تهدف إلى توفير وقت وجهد المتسوقين عبر فحص جودة المنتجات ومقارنة أسعار البيع الفردي الحقيقية بين أشهر 5 متاجر عالمية في مكان واحد.',
+      'نوفا بيكس منصة مستقلة لانتقاء المنتجات وشرح مزاياها وعيوبها بوضوح لتوفير وقت البحث على المتسوقين، مع توفير روابط مباشرة لمتاجر التجزئة العالمية لتتحقق من السعر الحالي بنفسك قبل الشراء.',
     privacyBody:
       'تحترم منصة نوفا بيكس خصوصيتك؛ يتم حفظ قائمة المفضلة وتفضيلات اللغة والعملة محلياً على جهازك فقط. روابط الشراء توجهك لمتاجر البيع الفردي العالمية الشريكة مع معرف الإحالة دون بيع أو مشاركة أي بيانات شخصية.',
-    copyright: '© 2026 نوفا بيكس — NovaPicks. منصة مقارنة الأسعار والترشيح الذكي.',
+    copyright: '© 2026 نوفا بيكس — NovaPicks. منتجات مختارة وشروحات صادقة.',
     adminTitle: 'لوحة تحكم المالك السرية',
     adminSetupTitle: 'إعداد كلمة مرور المالك',
     adminSetupSubtitle:
@@ -573,32 +591,33 @@ export const COPY: Record<
     logout: 'قفل',
     close: 'إغلاق',
     conciergeTitle:
-      '🎯 اطلب أي منتج تريده — سجّل مجاناً وسنقوم نيابة عنك بالبحث في جميع المتاجر العالمية وجلب أرخص سعر وأفضل عرض لك!',
+      '🎯 اطلب أي منتج تريده — سجّل مجاناً وسنساعدك في البحث عنه عبر المتاجر العالمية!',
     conciergeSubtitle:
-      'سجّل مجاناً واكتب اسم المنتج وميزانيتك، وسيبحث فريقنا في Amazon و eBay و AliExpress و Temu و Walmart ليوفر لك أقل سعر موثوق.',
+      'سجّل مجاناً واكتب اسم المنتج وميزانيتك، وسينظر فريقنا في Amazon و eBay و AliExpress و Temu و Walmart لتوفير رابط مناسب.',
     conciergeNameLabel: 'الاسم الكامل',
     conciergeEmailLabel: 'البريد الإلكتروني (تسجيل مجاني)',
     conciergeProductLabel: 'اسم المنتج أو مواصفاته',
     conciergeBudgetLabel: 'الميزانية التقريبية ($ دولار)',
-    conciergeSubmitBtn: 'سجّل مجاناً واطلب العرض',
+    conciergeSubmitBtn: 'سجّل مجاناً واطلب المنتج',
     conciergeSuccessTitle: 'تم استلام طلبك وتسجيلك مجاناً!',
     conciergeSuccessBody:
-      'سيقوم فريقنا بمقارنة الأسعار عبر المتاجر العالمية، وعند العثور على أفضل عرض سيظهر فوراً في قسم عروض تم توفيرها بطلب الزوار.',
-    fulfilledDealsTitle: 'عروض تم توفيرها بطلب الزوار',
-    fulfilledDealsSubtitle: 'أحدث المنتجات التي جلبنا لها أرخص سعر عالمي بناءً على طلبات المتسوقين',
+      'سيراجع فريقنا المتاجر العالمية، وعند توفير خيار مناسب سيظهر في قسم ترشيحات بطلب الزوار.',
+    fulfilledDealsTitle: 'ترشيحات تم توفيرها بطلب الزوار',
+    fulfilledDealsSubtitle:
+      'أحدث المنتجات التي وفرنا روابطها بناءً على طلبات المتسوقين (الأسعار قابلة للتغيير)',
     requestedBy: 'بطلب من',
     targetBudget: 'الميزانية',
-    foundBestPrice: 'أفضل سعر تم جلبه',
-    cheaperAltBtn: '💸 بدائل أرخص مشابهة',
+    foundBestPrice: 'السعر وقت الإدراج',
+    cheaperAltBtn: '💸 بدائل اقتصادية مشابهة',
     premiumAltBtn: '👑 نسخ احترافية أعلى',
-    priceAlternativesLabel: 'بدائل الفئة السعرية',
+    priceAlternativesLabel: 'بدائل الفئات السعرية',
     markFulfilledBtn: '✅ تم جلب العرض',
     fulfilledStatus: 'تم الجلب',
     pendingStatus: 'قيد البحث',
     newsletterTitle:
-      '📬 لا تفوّت أي منتج ذكي يستحق الاقتناء — سجّل بريدك الإلكتروني مجاناً ليصلك كل جديد ومفيد لحياتك اليومية مع ملخص المميزات وأفضل الأسعار!',
+      '📬 لا تفوّت أي منتج ذكي يستحق الاقتناء — سجّل بريدك الإلكتروني مجاناً ليصلك كل جديد ومفيد لحياتك اليومية مع ملخص المميزات والعيوب!',
     newsletterSubtitle:
-      'رسالة مختصرة ومفيدة فقط عند ترشيح منتج عملي مميز لحياتك اليومية — مع العيوب الصريحة وطريقة التشغيل وأفضل سعر موثوق.',
+      'رسالة مختصرة ومفيدة فقط عند ترشيح منتج عملي مميز لحياتك اليومية — مع العيوب الصريحة وطريقة التشغيل وروابط المتاجر.',
     newsletterEmailPlaceholder: 'أدخل بريدك الإلكتروني...',
     newsletterSubscribeBtn: 'اشترك مجاناً',
     newsletterSuccess: 'تم اشتراكك بنجاح! مرحباً بك في نشرة نوفا بيكس الذكية.',
@@ -614,9 +633,9 @@ export const COPY: Record<
     newsletterSubjectLabel: 'عنوان الرسالة',
     newsletterMessageLabel: 'نص الرسالة البريدية الجاهزة للإرسال',
     newsletterEmpty: 'لا يوجد مشتركون في النشرة البريدية حتى الآن.',
-    expertConsensusTitle: 'تقييم الخبراء ومختبرات الفحص العالمية',
-    expertConsensusShort: 'تقييم الخبراء ومختبرات الفحص العالمية',
-    expertSourceLink: 'عرض تقرير المختبر',
+    expertConsensusTitle: 'ملخص التقييمات ومزايا المنتج',
+    expertConsensusShort: 'ملخص التقييمات ومزايا المنتج',
+    expertSourceLink: '',
   },
 };
 
@@ -1237,8 +1256,8 @@ export function buildJsonLdSchema(products: Product[], lang: Language, baseUrl: 
         url: origin,
         description:
           lang === 'ar'
-            ? 'منصة نوفا بيكس العالمية لمقارنة الأسعار وترشيح أفضل المنتجات الذكية.'
-            : 'NovaPicks global price comparison and independent smart product curation.',
+            ? 'ننتقي المنتجات ونشرح مزاياها وعيوبها لتقرر بسرعة. الأسعار والخصومات تتغير باستمرار، فتحقق من السعر الحالي في صفحة التاجر قبل الشراء.'
+            : "We pick and explain products so you can decide faster. Prices and discounts change often, so please check the current price on the merchant's page before you buy.",
       },
       {
         '@type': 'ItemList',
@@ -3277,6 +3296,7 @@ interface NavbarProps {
   currency: Currency;
   wishlistCount: number;
   wishlistOnly: boolean;
+  visibleCategories: CategoryMeta[];
   onToggleWishlistOnly: () => void;
   onToggleLang: () => void;
   onChangeCurrency: (currency: Currency) => void;
@@ -3288,6 +3308,7 @@ export function Navbar({
   currency,
   wishlistCount,
   wishlistOnly,
+  visibleCategories,
   onToggleWishlistOnly,
   onToggleLang,
   onChangeCurrency,
@@ -3320,12 +3341,12 @@ export function Navbar({
           <span>{t.brand}</span>
         </a>
 
-        {/* Zone 2: Concise single-line category links */}
+        {/* Zone 2: Concise single-line category links (automatically hides categories with < 3 products) */}
         <nav
           aria-label="Primary categories"
           className="hidden lg:flex items-center gap-4 xl:gap-6 text-sm font-medium text-slate-200"
         >
-          {CATEGORIES.map((cat) => (
+          {visibleCategories.map((cat) => (
             <button
               key={cat.id}
               type="button"
@@ -3390,7 +3411,6 @@ export function Navbar({
 interface HeroSpotlightProps {
   productOfDay: Product | undefined;
   weeklyTrends: Product[];
-  dealEndsAt: string;
   lang: Language;
   currency: Currency;
   wishlistIds: string[];
@@ -3398,23 +3418,9 @@ interface HeroSpotlightProps {
   onOpenProductDetail: (product: Product) => void;
 }
 
-function getRemainingParts(targetIso: string) {
-  const diff = Math.max(0, new Date(targetIso).getTime() - Date.now());
-  const totalSeconds = Math.floor(diff / 1000);
-  const h = Math.floor(totalSeconds / 3600);
-  const m = Math.floor((totalSeconds % 3600) / 60);
-  const s = totalSeconds % 60;
-  return {
-    h: String(h).padStart(2, '0'),
-    m: String(m).padStart(2, '0'),
-    s: String(s).padStart(2, '0'),
-  };
-}
-
 export function HeroSpotlight({
   productOfDay,
   weeklyTrends,
-  dealEndsAt,
   lang,
   currency,
   wishlistIds,
@@ -3422,17 +3428,8 @@ export function HeroSpotlight({
   onOpenProductDetail,
 }: HeroSpotlightProps) {
   const t = COPY[lang];
-  const [countdown, setCountdown] = useState(() => getRemainingParts(dealEndsAt));
   const [showVideo, setShowVideo] = useState(false);
   const [imgError, setImgError] = useState(false);
-
-  useEffect(() => {
-    setCountdown(getRemainingParts(dealEndsAt));
-    const timer = setInterval(() => {
-      setCountdown(getRemainingParts(dealEndsAt));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [dealEndsAt]);
 
   useEffect(() => {
     setShowVideo(false);
@@ -3443,33 +3440,25 @@ export function HeroSpotlight({
   const bestOffer = sortedOffers[0];
   const isWishlisted = productOfDay ? wishlistIds.includes(productOfDay.id) : false;
 
-  const discountPct =
-    productOfDay &&
-    bestOffer &&
-    productOfDay.originalPriceUsd &&
-    productOfDay.originalPriceUsd > bestOffer.priceUsd
-      ? Math.round(
-          ((productOfDay.originalPriceUsd - bestOffer.priceUsd) / productOfDay.originalPriceUsd) *
-            100
-        )
-      : 0;
-
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-6 space-y-6">
-      {/* Hero Display Headline + 3-Card Value Architecture */}
+      {/* Hero Display Headline + Transparency Notice + 3-Card Value Architecture */}
       <div className="pt-2 pb-2 space-y-6 sm:space-y-8">
-        <div className="max-w-5xl space-y-2.5">
+        <div className="max-w-5xl space-y-3">
           <p className="text-xs sm:text-sm font-semibold tracking-wide text-[#10B981]">
             {t.heroKicker}
           </p>
           <h1 className="font-display text-2xl sm:text-4xl lg:text-[42px] font-bold text-[#FACC15] leading-[1.28] text-balance">
             {t.heroValueProp}
           </h1>
+          <p className="text-sm sm:text-base text-slate-200 leading-relaxed max-w-4xl">
+            {t.heroTransparencyNote}
+          </p>
         </div>
 
         {/* 3 Luxury Feature Cards (3 columns on laptop/desktop, stacked on mobile) */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
-          {/* Card 1: Full Comparison & Time Savings */}
+          {/* Card 1: Curated Picks & Time Savings */}
           <div className="bg-[#0F1938]/95 border border-[#D4AF37]/30 rounded-2xl p-5 sm:p-6 shadow-[0_10px_30px_rgba(2,6,23,0.45)] flex flex-col gap-3.5">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-xl bg-[#070E22] border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
@@ -3605,7 +3594,7 @@ export function HeroSpotlight({
             {/* Editorial Content & Global Store Comparison */}
             <div className="lg:col-span-6 p-6 sm:p-8 flex flex-col justify-between gap-5">
               <div>
-                {/* Kicker & Countdown */}
+                {/* Kicker */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#D4AF37]/20">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#EF4444]">
                     <Flame className="w-4 h-4 shrink-0" />
@@ -3618,16 +3607,6 @@ export function HeroSpotlight({
                         const cat = CATEGORIES.find((c) => c.id === productOfDay.category);
                         return cat ? (lang === 'ar' ? cat.labelAr : cat.labelEn) : '';
                       })()}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 text-xs text-slate-300 font-mono tabular-nums">
-                    <span>{t.dealEndsIn}</span>
-                    <span className="font-bold text-[#FACC15]">
-                      {countdown.h}
-                      {t.hours}:{countdown.m}
-                      {t.mins}:{countdown.s}
-                      {t.secs}
                     </span>
                   </div>
                 </div>
@@ -3645,7 +3624,13 @@ export function HeroSpotlight({
                       <span className="text-slate-500" aria-hidden="true">
                         ·
                       </span>
-                      <span className="text-[#10B981] font-semibold">{t.editorsChoice}</span>
+                      <span
+                        title={t.editorsChoiceFootnote}
+                        className="inline-flex items-center gap-1 text-[#10B981] font-semibold cursor-help underline decoration-dotted underline-offset-2"
+                      >
+                        <span>{t.editorsChoice}</span>
+                        <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      </span>
                     </>
                   )}
                 </div>
@@ -3666,15 +3651,17 @@ export function HeroSpotlight({
                   {lang === 'ar' ? productOfDay.descriptionAr : productOfDay.descriptionEn}
                 </p>
 
-                {/* Live Multi-Store Price Comparison Preview */}
+                {/* Merchant Offers Preview */}
                 <div className="mt-4 bg-[#070E22]/75 border border-[#D4AF37]/20 rounded-xl p-3.5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-[#E5C158] mb-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#E5C158] mb-2.5">
                     <span>{t.comparePrices}</span>
-                    <span className="text-[#10B981]">{t.bestPriceBadge}</span>
+                    <span className="text-[11px] font-medium text-slate-300">
+                      {t.priceWhenListed}
+                    </span>
                   </div>
                   <div className="divide-y divide-slate-800/80">
                     {sortedOffers.slice(0, 4).map((offer, idx) => {
-                      const isBest = idx === 0;
+                      const isPrimary = idx === 0;
                       return (
                         <a
                           key={offer.storeName}
@@ -3685,16 +3672,14 @@ export function HeroSpotlight({
                         >
                           <div className="flex items-center gap-2">
                             <span className="font-semibold text-white">{offer.storeName}</span>
-                            {isBest && (
-                              <span className="text-[11px] font-bold text-[#10B981]">
-                                {t.bestPriceBadge}
-                              </span>
-                            )}
+                            <span className="text-[11px] font-medium text-[#10B981]">
+                              {t.checkPriceCta} {offer.storeName}
+                            </span>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <span
                               className={`font-bold tabular-nums ${
-                                isBest ? 'text-[#FACC15]' : 'text-slate-300'
+                                isPrimary ? 'text-[#FACC15]' : 'text-slate-300'
                               }`}
                             >
                               {formatPrice(offer.priceUsd, currency)}
@@ -3725,13 +3710,13 @@ export function HeroSpotlight({
                     ))}
                 </ul>
 
-                {/* Conditional Global Expert Consensus Sub-card */}
+                {/* Buyer & Product Highlights Summary (No third-party magazine citations) */}
                 {(() => {
                   const summary =
                     lang === 'ar'
                       ? productOfDay.expertSummaryAr || productOfDay.expertSummaryEn
                       : productOfDay.expertSummaryEn || productOfDay.expertSummaryAr;
-                  if (!productOfDay.expertSource?.trim() || !summary?.trim()) return null;
+                  if (!summary?.trim()) return null;
                   return (
                     <div className="mt-4 bg-[#070E22]/85 border border-[#D4AF37]/35 rounded-xl p-3.5">
                       <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
@@ -3739,24 +3724,10 @@ export function HeroSpotlight({
                           <span aria-hidden="true">🏅</span>
                           <span>{t.expertConsensusTitle}</span>
                         </span>
-                        <span className="text-xs font-bold text-[#FACC15] bg-[#D4AF37]/15 border border-[#D4AF37]/35 px-2 py-0.5 rounded">
-                          {productOfDay.expertSource}
-                        </span>
                       </div>
                       <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
                         {summary}
                       </p>
-                      {productOfDay.expertUrl && (
-                        <a
-                          href={productOfDay.expertUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-[#10B981] hover:text-[#34D399] transition-colors"
-                        >
-                          <span>{t.expertSourceLink}</span>
-                          <ArrowUpRight className="w-3.5 h-3.5" />
-                        </a>
-                      )}
                     </div>
                   );
                 })()}
@@ -3764,24 +3735,17 @@ export function HeroSpotlight({
 
               {/* Price & Actions */}
               <div className="pt-4 border-t border-[#D4AF37]/20">
-                <div className="flex items-baseline gap-3 mb-3.5">
+                <div className="flex flex-wrap items-baseline gap-2.5 mb-1">
                   <span className="font-display text-2xl sm:text-3xl font-bold text-[#FACC15] tabular-nums">
                     {formatPrice(bestOffer.priceUsd, currency)}
                   </span>
-                  {productOfDay.originalPriceUsd && (
-                    <span className="text-sm text-slate-400 line-through tabular-nums">
-                      {formatPrice(productOfDay.originalPriceUsd, currency)}
-                    </span>
-                  )}
-                  {discountPct > 0 && (
-                    <span className="text-xs font-bold text-[#EF4444] tabular-nums">
-                      -{discountPct}%
-                    </span>
-                  )}
-                  <span className="text-xs font-semibold text-[#10B981]">
-                    ({bestOffer.storeName})
+                  <span className="text-xs font-medium text-slate-300">
+                    {t.priceWhenListed} · {bestOffer.storeName}
                   </span>
                 </div>
+                {productOfDay.isEditorsChoice && (
+                  <p className="text-[11px] text-slate-400 mb-3">{t.editorsChoiceFootnote}</p>
+                )}
 
                 <div className="flex flex-wrap items-center gap-2.5">
                   <a
@@ -3791,7 +3755,7 @@ export function HeroSpotlight({
                     className="flex-1 min-w-[180px] h-11 px-4 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] text-white text-sm font-bold rounded-lg shadow-sm transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                   >
                     <span>
-                      {t.buyBestNow} · {bestOffer.storeName}
+                      {t.checkPriceCta} {bestOffer.storeName}
                     </span>
                     <ArrowUpRight className="w-4 h-4 shrink-0" />
                   </a>
@@ -3912,14 +3876,7 @@ export function ProductCard({
     lang === 'ar'
       ? product.expertSummaryAr || product.expertSummaryEn
       : product.expertSummaryEn || product.expertSummaryAr;
-  const hasExpertConsensus = Boolean(product.expertSource?.trim() && expertSummary?.trim());
-
-  const discountPct =
-    product.originalPriceUsd && product.originalPriceUsd > bestOffer.priceUsd
-      ? Math.round(
-          ((product.originalPriceUsd - bestOffer.priceUsd) / product.originalPriceUsd) * 100
-        )
-      : 0;
+  const hasExpertConsensus = Boolean(expertSummary?.trim());
 
   return (
     <article
@@ -4023,7 +3980,13 @@ export function ProductCard({
             {product.isEditorsChoice && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#10B981] font-semibold">{t.editorsChoice}</span>
+                <span
+                  title={t.editorsChoiceFootnote}
+                  className="inline-flex items-center gap-1 text-[#10B981] font-semibold cursor-help underline decoration-dotted underline-offset-2"
+                >
+                  <span>{t.editorsChoice}</span>
+                  <Info className="w-3 h-3 shrink-0" aria-hidden="true" />
+                </span>
               </>
             )}
             {product.isWeeklyTrend && (
@@ -4050,11 +4013,11 @@ export function ProductCard({
             {description}
           </p>
 
-          {/* Live Global Store Price Comparison Table */}
+          {/* Merchant Offers List */}
           <div className="mt-3.5 bg-[#070E22]/70 border border-[#D4AF37]/20 rounded-xl p-2.5">
             <div className="divide-y divide-slate-800/80">
               {sortedOffers.slice(0, 3).map((offer, idx) => {
-                const isBest = idx === 0;
+                const isPrimary = idx === 0;
                 return (
                   <a
                     key={offer.storeName}
@@ -4067,16 +4030,14 @@ export function ProductCard({
                       <span className="font-semibold text-white truncate">
                         {offer.storeName}
                       </span>
-                      {isBest && (
-                        <span className="text-[10px] font-bold text-[#10B981] whitespace-nowrap">
-                          {t.bestPriceBadge}
-                        </span>
-                      )}
+                      <span className="text-[10px] font-medium text-[#10B981] whitespace-nowrap">
+                        {t.viewDealCta} {offer.storeName}
+                      </span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span
                         className={`font-bold tabular-nums ${
-                          isBest ? 'text-[#FACC15]' : 'text-slate-300'
+                          isPrimary ? 'text-[#FACC15]' : 'text-slate-300'
                         }`}
                       >
                         {formatPrice(offer.priceUsd, currency)}
@@ -4106,7 +4067,7 @@ export function ProductCard({
             </p>
           </div>
 
-          {/* Conditional Global Expert Consensus Sub-card */}
+          {/* Buyer & Product Highlights Summary (No third-party magazine citations) */}
           {hasExpertConsensus && (
             <div className="mt-3 bg-[#070E22]/85 border border-[#D4AF37]/35 rounded-xl p-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -4114,45 +4075,26 @@ export function ProductCard({
                   <span aria-hidden="true">🏅</span>
                   <span>{t.expertConsensusShort}</span>
                 </span>
-                <span className="text-[11px] font-bold text-[#FACC15] bg-[#D4AF37]/15 border border-[#D4AF37]/30 px-2 py-0.5 rounded">
-                  {product.expertSource}
-                </span>
               </div>
               <p className="mt-1.5 text-xs text-slate-200 leading-relaxed line-clamp-2">
                 {expertSummary}
               </p>
-              {product.expertUrl && (
-                <a
-                  href={product.expertUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#10B981] hover:text-[#34D399] transition-colors"
-                >
-                  <span>{t.expertSourceLink}</span>
-                  <ArrowUpRight className="w-3 h-3" />
-                </a>
-              )}
             </div>
           )}
         </div>
 
-        {/* Best Price + Action Buttons */}
+        {/* Listed Price + Action Buttons */}
         <div className="pt-3.5 border-t border-[#D4AF37]/20">
-          <div className="flex items-baseline gap-2.5 mb-3">
-            <span className="font-display text-xl font-bold text-[#FACC15] tabular-nums">
-              {formatPrice(bestOffer.priceUsd, currency)}
-            </span>
-            {product.originalPriceUsd && (
-              <span className="text-xs text-slate-400 line-through tabular-nums">
-                {formatPrice(product.originalPriceUsd, currency)}
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+            <div className="flex items-baseline gap-2">
+              <span className="font-display text-xl font-bold text-[#FACC15] tabular-nums">
+                {formatPrice(bestOffer.priceUsd, currency)}
               </span>
-            )}
-            {discountPct > 0 && (
-              <span className="text-xs font-bold text-[#EF4444] tabular-nums">
-                -{discountPct}%
+              <span className="text-[10px] text-slate-300">
+                {t.priceWhenListed}
               </span>
-            )}
-            <span className="text-[11px] font-semibold text-[#10B981] ms-auto">
+            </div>
+            <span className="text-[11px] font-semibold text-[#10B981]">
               {bestOffer.storeName}
             </span>
           </div>
@@ -4164,7 +4106,9 @@ export function ProductCard({
               rel="noopener noreferrer sponsored"
               className="flex-1 h-10 px-3 inline-flex items-center justify-center gap-1.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
             >
-              <span className="truncate">{t.buyBestNow}</span>
+              <span className="truncate">
+                {t.checkPriceCta} {bestOffer.storeName}
+              </span>
               <ArrowUpRight className="w-4 h-4 shrink-0" />
             </a>
             <ShareMenu product={product} lang={lang} compact />
@@ -4241,15 +4185,10 @@ export function ProductDetailModal({
     lang === 'ar'
       ? product.expertSummaryAr || product.expertSummaryEn
       : product.expertSummaryEn || product.expertSummaryAr;
-  const hasExpertConsensus = Boolean(product.expertSource?.trim() && expertSummary?.trim());
+  const hasExpertConsensus = Boolean(expertSummary?.trim());
 
   const sortedOffers = getSortedStoreOffers(product);
   const bestOffer = sortedOffers[0];
-  const highestOffer = sortedOffers[sortedOffers.length - 1];
-  const spreadSavings =
-    highestOffer && bestOffer && highestOffer.priceUsd > bestOffer.priceUsd
-      ? highestOffer.priceUsd - bestOffer.priceUsd
-      : 0;
 
   return (
     <div
@@ -4276,7 +4215,13 @@ export function ProductDetailModal({
             {product.isEditorsChoice && (
               <>
                 <span className="text-slate-500">·</span>
-                <span className="text-[#10B981] font-semibold">{t.editorsChoice}</span>
+                <span
+                  title={t.editorsChoiceFootnote}
+                  className="inline-flex items-center gap-1 text-[#10B981] font-semibold cursor-help underline decoration-dotted underline-offset-2"
+                >
+                  <span>{t.editorsChoice}</span>
+                  <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </span>
               </>
             )}
           </div>
@@ -4389,7 +4334,7 @@ export function ProductDetailModal({
                 <p className="text-sm text-white/95 leading-relaxed">{whyPicked}</p>
               </div>
 
-              {/* Conditional Global Expert Consensus Sub-card */}
+              {/* Buyer & Product Highlights Summary (No third-party magazine citations) */}
               {hasExpertConsensus && (
                 <div className="bg-[#070E22]/90 border border-[#D4AF37]/40 rounded-xl p-4">
                   <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
@@ -4397,40 +4342,28 @@ export function ProductDetailModal({
                       <span aria-hidden="true">🏅</span>
                       <span>{t.expertConsensusTitle}</span>
                     </div>
-                    <span className="text-xs font-bold text-[#FACC15] bg-[#D4AF37]/15 border border-[#D4AF37]/35 px-2.5 py-0.5 rounded">
-                      {product.expertSource}
-                    </span>
                   </div>
                   <p className="text-sm text-slate-100 leading-relaxed">{expertSummary}</p>
-                  {product.expertUrl && (
-                    <a
-                      href={product.expertUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#10B981] hover:text-[#34D399] transition-colors"
-                    >
-                      <span>{t.expertSourceLink}</span>
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </a>
-                  )}
                 </div>
               )}
 
-              {/* Best Price Summary + Share */}
+              {product.isEditorsChoice && (
+                <p className="text-[11px] text-slate-300 bg-[#070E22]/60 border border-[#D4AF37]/20 rounded-lg px-3 py-2 leading-snug">
+                  <strong className="text-[#10B981]">{t.editorsChoice}:</strong>{' '}
+                  {t.editorsChoiceFootnote}
+                </p>
+              )}
+
+              {/* Listed Price Summary + Share */}
               <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[#D4AF37]/20">
                 <div>
-                  <p className="text-xs text-[#10B981] font-semibold">
-                    {t.bestPriceBadge} · {bestOffer.storeName}
+                  <p className="text-xs text-slate-300 font-medium">
+                    {t.priceWhenListed} · <span className="text-[#10B981] font-semibold">{bestOffer.storeName}</span>
                   </p>
                   <div className="flex items-baseline gap-2.5 mt-0.5">
                     <span className="font-display text-3xl font-bold text-[#FACC15] tabular-nums">
                       {formatPrice(bestOffer.priceUsd, currency)}
                     </span>
-                    {spreadSavings > 0 && (
-                      <span className="text-xs font-semibold text-[#10B981] tabular-nums">
-                        {t.savePercent} {formatPrice(spreadSavings, currency)}
-                      </span>
-                    )}
                   </div>
                 </div>
 
@@ -4441,7 +4374,9 @@ export function ProductDetailModal({
                     rel="noopener noreferrer sponsored"
                     className="h-11 px-5 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] text-white text-sm font-bold rounded-lg transition-colors whitespace-nowrap"
                   >
-                    <span>{t.buyBestNow}</span>
+                    <span>
+                      {t.checkPriceCta} {bestOffer.storeName}
+                    </span>
                     <ArrowUpRight className="w-4 h-4" />
                   </a>
                   <ShareMenu product={product} lang={lang} />
@@ -4450,7 +4385,7 @@ export function ProductDetailModal({
             </div>
           </div>
 
-          {/* Global Store Price Comparison Table */}
+          {/* Available Merchant Offers Table */}
           <div className="bg-[#070E22]/75 border border-[#D4AF37]/30 rounded-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-[#D4AF37]/20 flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -4459,34 +4394,30 @@ export function ProductDetailModal({
                 </h3>
                 <p className="text-xs text-slate-300 mt-0.5">{t.lowestVerified}</p>
               </div>
-              <span className="text-xs font-bold text-[#10B981]">{t.bestPriceBadge}</span>
+              <span className="text-xs font-medium text-slate-300">{t.priceWhenListed}</span>
             </div>
 
             <div className="divide-y divide-slate-800/80">
               {sortedOffers.map((offer, idx) => {
-                const isBest = idx === 0;
+                const isPrimary = idx === 0;
                 return (
                   <div
                     key={offer.storeName}
                     className={`px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 ${
-                      isBest ? 'bg-[#10B981]/10' : ''
+                      isPrimary ? 'bg-[#10B981]/10' : ''
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-[160px]">
                       <span className="font-display text-sm sm:text-base font-bold text-white">
                         {offer.storeName}
                       </span>
-                      {isBest && (
-                        <span className="text-xs font-bold text-[#10B981]">
-                          {t.bestPriceBadge}
-                        </span>
-                      )}
+                      <span className="text-[11px] text-slate-400">{t.priceWhenListed}</span>
                     </div>
 
                     <div className="flex items-center gap-4 ms-auto">
                       <span
                         className={`font-display text-lg font-bold tabular-nums ${
-                          isBest ? 'text-[#FACC15]' : 'text-slate-200'
+                          isPrimary ? 'text-[#FACC15]' : 'text-slate-200'
                         }`}
                       >
                         {formatPrice(offer.priceUsd, currency)}
@@ -4496,12 +4427,14 @@ export function ProductDetailModal({
                         target="_blank"
                         rel="noopener noreferrer sponsored"
                         className={`h-9 px-4 inline-flex items-center gap-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
-                          isBest
+                          isPrimary
                             ? 'bg-[#EF4444] hover:bg-[#DC2626] text-white'
                             : 'bg-[#E5C158] hover:bg-[#FACC15] text-[#070E22]'
                         }`}
                       >
-                        <span>{t.buyAtStore}</span>
+                        <span>
+                          {t.viewDealCta} {offer.storeName}
+                        </span>
                         <ArrowUpRight className="w-3.5 h-3.5" />
                       </a>
                     </div>
@@ -4614,18 +4547,13 @@ export function ProductDetailModal({
           {/* Bottom Prominent Primary Purchase CTA */}
           <div className="bg-[#070E22]/90 border border-[#D4AF37]/30 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <p className="text-xs text-[#10B981] font-semibold">
-                {t.bestPriceBadge} · {bestOffer.storeName}
+              <p className="text-xs text-slate-300 font-medium">
+                {t.priceWhenListed} · <span className="text-[#10B981] font-semibold">{bestOffer.storeName}</span>
               </p>
               <div className="flex items-baseline gap-2.5 mt-0.5">
                 <span className="font-display text-2xl sm:text-3xl font-bold text-[#FACC15] tabular-nums">
                   {formatPrice(bestOffer.priceUsd, currency)}
                 </span>
-                {spreadSavings > 0 && (
-                  <span className="text-xs font-semibold text-[#10B981] tabular-nums">
-                    {t.savePercent} {formatPrice(spreadSavings, currency)}
-                  </span>
-                )}
               </div>
             </div>
             <a
@@ -4635,7 +4563,7 @@ export function ProductDetailModal({
               className="h-11 px-6 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] text-white text-sm font-bold rounded-lg transition-colors whitespace-nowrap"
             >
               <span>
-                {t.buyBestNow} — {bestOffer.storeName}
+                {t.checkPriceCta} {bestOffer.storeName}
               </span>
               <ArrowUpRight className="w-4 h-4" />
             </a>
@@ -4854,7 +4782,7 @@ export function DealConciergeSection({
               </h3>
               <p className="text-xs text-slate-300 mt-0.5">{t.fulfilledDealsSubtitle}</p>
             </div>
-            <span className="text-xs font-bold text-[#10B981]">{t.bestPriceBadge}</span>
+            <span className="text-xs font-medium text-slate-300">{t.priceWhenListed}</span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -4881,6 +4809,7 @@ export function DealConciergeSection({
                       {t.targetBudget}: {formatPrice(item.budgetUsd, currency)}
                     </span>
                   </div>
+                  <p className="text-[10px] text-slate-400">{t.priceWhenListed}</p>
                 </div>
 
                 <a
@@ -4890,7 +4819,7 @@ export function DealConciergeSection({
                   className="h-9 px-3.5 inline-flex items-center justify-center gap-1.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg transition-colors"
                 >
                   <span>
-                    {t.buyBestNow} · {item.foundStoreName}
+                    {t.checkPriceCta} {item.foundStoreName}
                   </span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </a>
@@ -5224,14 +5153,14 @@ export function AdminModal({
         .slice(0, 3)
         .map((b) => `• ${b}`)
         .join('\n');
-      setBroadcastSubject(`✨ ترشيح نوفا بيكس الذكي: ${selected.nameAr} (أفضل سعر $${best.priceUsd})`);
+      setBroadcastSubject(`✨ ترشيح نوفا بيكس: ${selected.nameAr} (السعر وقت الإدراج $${best.priceUsd})`);
       setBroadcastBody(
         `مرحباً،\n\nاخترنا لك اليوم منتجاً عملياً مميزاً لحياتك اليومية من منصة نوفا بيكس (NovaPicks):\n\n` +
           `📌 المنتج: ${selected.nameAr}\n` +
-          `💰 أفضل سعر موثوق حالياً: $${best.priceUsd} عبر ${best.storeName}\n` +
+          `💰 السعر وقت الإدراج: $${best.priceUsd} عبر ${best.storeName} (قابل للتغيير في صفحة التاجر)\n` +
           (imageLink ? `🖼️ رابط صورة المنتج: ${imageLink}\n` : '') +
           `\nأهم الفوائد لحياتك اليومية:\n${bullets || `• ${selected.descriptionAr}`}\n\n` +
-          `🔎 اطلع على المراجعة الكاملة والعيوب الصريحة وطريقة التشغيل ومقارنة الأسعار عبر الرابط المباشر:\n${productLink}\n\n` +
+          `🔎 اطلع على المراجعة الكاملة والعيوب الصريحة وطريقة التشغيل وروابط المتاجر عبر الرابط المباشر:\n${productLink}\n\n` +
           `مع تحيات فريق NovaPicks — شعارنا الشفافية والصدق.`
       );
     } else {
@@ -5242,15 +5171,15 @@ export function AdminModal({
         .map((b) => `• ${b}`)
         .join('\n');
       setBroadcastSubject(
-        `✨ NovaPicks Smart Find: ${selected.nameEn} (Best Price $${best.priceUsd})`
+        `✨ NovaPicks Smart Find: ${selected.nameEn} (Listed at $${best.priceUsd})`
       );
       setBroadcastBody(
         `Hi there,\n\nHere is today's handpicked daily-life gadget from NovaPicks:\n\n` +
           `📌 Product: ${selected.nameEn}\n` +
-          `💰 Lowest Verified Price: $${best.priceUsd} on ${best.storeName}\n` +
+          `💰 Price when listed: $${best.priceUsd} on ${best.storeName} (subject to change)\n` +
           (imageLink ? `🖼️ Product Image: ${imageLink}\n` : '') +
           `\nWhy it helps your daily routine:\n${bullets || `• ${selected.descriptionEn}`}\n\n` +
-          `🔎 Read our full honest review (including cons, setup guide & live store comparison):\n${productLink}\n\n` +
+          `🔎 Read our full honest breakdown (including cons, setup guide & merchant links):\n${productLink}\n\n` +
           `Transparency & Honesty First,\nThe NovaPicks Team`
       );
     }
@@ -6503,11 +6432,11 @@ export function AdminModal({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-xs font-bold text-[#FACC15]">
                         {lang === 'ar'
-                          ? 'مقارنة أسعار المتاجر العالمية (أدخل السعر ورابط العمولة للمتاجر المتوفرة — يختار النظام أقل سعر تلقائياً)'
-                          : 'Global Store Price Comparison (Enter Price & Affiliate URL for available stores — Best Price is auto-detected)'}
+                          ? 'روابط المتاجر والأسعار وقت الإدراج (أدخل السعر ورابط العمولة للمتاجر المتوفرة)'
+                          : 'Merchant Offers & Listed Prices (Enter Price & Affiliate URL for available stores)'}
                       </h3>
-                      <span className="text-[11px] font-semibold text-[#10B981]">
-                        {t.bestPriceBadge}
+                      <span className="text-[11px] font-medium text-slate-300">
+                        {t.priceWhenListed}
                       </span>
                     </div>
 
@@ -6778,15 +6707,15 @@ export function AdminModal({
                     </div>
                   </div>
 
-                  {/* Optional Global Expert Review Consensus */}
+                  {/* Optional Buyer & Product Highlights Summary */}
                   <div className="bg-[#070E22]/75 border border-[#D4AF37]/30 rounded-xl p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-[#E5C158] inline-flex items-center gap-1.5">
                         <span aria-hidden="true">🏅</span>
                         <span>
                           {lang === 'ar'
-                            ? 'تقييم الخبراء ومختبرات الفحص العالمية (اختياري — يظهر تلقائياً عند تعبئته)'
-                            : 'Global Expert Review Consensus (Optional — Auto-displays when filled)'}
+                            ? 'ملخص التقييمات ومزايا المنتج (اختياري — يظهر تلقائياً عند تعبئته)'
+                            : 'Buyer & Product Highlights Summary (Optional — Auto-displays when filled)'}
                         </span>
                       </span>
                     </div>
@@ -6795,8 +6724,8 @@ export function AdminModal({
                       <div>
                         <label className="block text-xs font-semibold text-[#E5C158] mb-1">
                           {lang === 'ar'
-                            ? 'اسم المرجع العالمي الموثوق (مثل NYT Wirecutter أو RTINGS Lab)'
-                            : 'Trusted Lab / Reference Name (e.g. NYT Wirecutter, RTINGS Lab)'}
+                            ? 'ملاحظة مرجعية داخلية (لا تُعرض للزوار)'
+                            : 'Internal Reference Note (Not shown publicly)'}
                         </label>
                         <input
                           type="text"
@@ -7773,16 +7702,16 @@ export default function App() {
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     document.title =
       lang === 'ar'
-        ? 'نوفا بيكس NovaPicks — منصة مقارنة الأسعار العالمية والترشيح الذكي'
-        : 'NovaPicks — Global Price Comparison & Curated Smart Picks';
+        ? 'نوفا بيكس NovaPicks — منتجات مختارة وشروحات صادقة'
+        : 'NovaPicks — Curated Smart Picks & Honest Product Guides';
 
     const metaDesc = document.querySelector('meta[name="description"]');
     if (metaDesc) {
       metaDesc.setAttribute(
         'content',
         lang === 'ar'
-          ? 'نوفر عليك وقت وجهد البحث ونقارن الأسعار عبر Amazon و eBay و AliExpress و Temu و Walmart.'
-          : 'Compare global prices across Amazon, eBay, AliExpress, Temu, and Walmart to find top-rated smart products.'
+          ? 'ننتقي المنتجات ونشرح مزاياها وعيوبها لتقرر بسرعة. الأسعار والخصومات تتغير باستمرار، فتحقق من السعر الحالي في صفحة التاجر قبل الشراء.'
+          : "We pick and explain products so you can decide faster. Prices and discounts change often, so please check the current price on the merchant's page before you buy."
       );
     }
   }, [lang]);
@@ -7856,6 +7785,17 @@ export default function App() {
     return counts;
   }, [products]);
 
+  const visibleCategories = useMemo(
+    () => CATEGORIES.filter((cat) => (categoryCounts[cat.id] ?? 0) >= 3),
+    [categoryCounts]
+  );
+
+  useEffect(() => {
+    if (activeCategory !== 'all' && (categoryCounts[activeCategory] ?? 0) < 3) {
+      setActiveCategory('all');
+    }
+  }, [activeCategory, categoryCounts]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = products.filter((p) => {
@@ -7913,6 +7853,7 @@ export default function App() {
         currency={currency}
         wishlistCount={wishlistIds.length}
         wishlistOnly={wishlistOnly}
+        visibleCategories={visibleCategories}
         onToggleWishlistOnly={() => setWishlistOnly((prev) => !prev)}
         onToggleLang={() => setLang((prev) => (prev === 'en' ? 'ar' : 'en'))}
         onChangeCurrency={setCurrency}
@@ -7927,7 +7868,6 @@ export default function App() {
         <HeroSpotlight
           productOfDay={productOfDay}
           weeklyTrends={weeklyTrends}
-          dealEndsAt={settings.dealEndsAt}
           lang={lang}
           currency={currency}
           wishlistIds={wishlistIds}
@@ -7960,12 +7900,6 @@ export default function App() {
                   const best = getBestStoreOffer(item);
                   const cat = CATEGORIES.find((c) => c.id === item.category);
                   const isWishlisted = wishlistIds.includes(item.id);
-                  const discountPct =
-                    item.originalPriceUsd && item.originalPriceUsd > best.priceUsd
-                      ? Math.round(
-                          ((item.originalPriceUsd - best.priceUsd) / item.originalPriceUsd) * 100
-                        )
-                      : 0;
 
                   return (
                     <article
@@ -8016,8 +7950,16 @@ export default function App() {
                           />
                         </button>
 
-                        <span className="absolute top-3 start-3 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EF4444] text-white text-[11px] font-bold shadow">
-                          🔥 {item.isWeeklyTrend ? t.trendingTag : t.editorsChoice}
+                        <span
+                          title={!item.isWeeklyTrend ? t.editorsChoiceFootnote : undefined}
+                          className={`absolute top-3 start-3 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EF4444] text-white text-[11px] font-bold shadow ${
+                            !item.isWeeklyTrend ? 'cursor-help' : ''
+                          }`}
+                        >
+                          <span>🔥 {item.isWeeklyTrend ? t.trendingTag : t.editorsChoice}</span>
+                          {!item.isWeeklyTrend && (
+                            <Info className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          )}
                         </span>
                       </div>
 
@@ -8044,19 +7986,16 @@ export default function App() {
 
                         <div className="pt-3 border-t border-[#D4AF37]/15 space-y-2.5">
                           <div className="flex items-baseline justify-between gap-2">
-                            <div className="flex items-baseline gap-2">
+                            <div className="flex items-baseline gap-1.5">
                               <span className="font-display text-lg font-bold text-[#FACC15] tabular-nums">
                                 {formatPrice(best.priceUsd, currency)}
                               </span>
-                              {item.originalPriceUsd && (
-                                <span className="text-xs text-slate-400 line-through tabular-nums">
-                                  {formatPrice(item.originalPriceUsd, currency)}
-                                </span>
-                              )}
+                              <span className="text-[10px] text-slate-400">
+                                {lang === 'ar' ? 'وقت الإدراج' : 'when listed'}
+                              </span>
                             </div>
                             <span className="text-[11px] font-bold text-[#10B981]">
                               {best.storeName}
-                              {discountPct > 0 ? ` · -${discountPct}%` : ''}
                             </span>
                           </div>
 
@@ -8067,7 +8006,9 @@ export default function App() {
                               rel="noopener noreferrer sponsored"
                               className="flex-1 h-9 px-3 inline-flex items-center justify-center gap-1.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap"
                             >
-                              <span>{t.buyBestNow}</span>
+                              <span className="truncate">
+                                {t.checkPriceCta} {best.storeName}
+                              </span>
                               <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
                             </a>
                             <button
@@ -8161,7 +8102,7 @@ export default function App() {
                 </span>
               </button>
 
-              {CATEGORIES.map((cat) => {
+              {visibleCategories.map((cat) => {
                 const active = activeCategory === cat.id && !wishlistOnly;
                 const count = categoryCounts[cat.id] ?? 0;
                 return (
@@ -8320,14 +8261,21 @@ export default function App() {
         <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
           <div className="bg-[#0F1938]/90 rounded-2xl border border-[#D4AF37]/25 p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div className="max-w-2xl">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#10B981]">
+              <div
+                title={t.editorsChoiceFootnote}
+                className="inline-flex items-center gap-2 text-xs font-bold text-[#10B981] cursor-help"
+              >
                 <ShieldCheck className="w-4 h-4" />
                 <span>{t.editorsChoice}</span>
+                <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               </div>
               <h2 className="mt-2 font-display text-xl sm:text-2xl font-bold text-[#E5C158]">
                 {t.editorialTitle}
               </h2>
               <p className="mt-2 text-sm text-white/95 leading-relaxed">{t.editorialBody}</p>
+              <p className="mt-2 text-xs text-slate-300 leading-relaxed">
+                * {t.editorsChoiceFootnote}
+              </p>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-[#FACC15] shrink-0">
               <span>Amazon</span>
