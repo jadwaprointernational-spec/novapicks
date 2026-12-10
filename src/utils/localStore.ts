@@ -344,36 +344,145 @@ function openCatalogDb(): Promise<IDBDatabase> {
 async function readIdbCatalogRaw(): Promise<Partial<Product>[] | undefined> {
   const db = await openCatalogDb();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE_NAME, 'readonly');
-    const store = tx.objectStore(IDB_STORE_NAME);
-    const req = store.get(IDB_CATALOG_KEY);
-    req.onsuccess = () => {
-      resolve(Array.isArray(req.result) ? (req.result as Partial<Product>[]) : undefined);
-    };
-    req.onerror = () => reject(req.error || new Error('Failed to read catalog from IndexedDB.'));
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error('IndexedDB read timed out.'));
+      }
+    }, 20000);
+    try {
+      const tx = db.transaction(IDB_STORE_NAME, 'readonly');
+      const store = tx.objectStore(IDB_STORE_NAME);
+      const req = store.get(IDB_CATALOG_KEY);
+      req.onsuccess = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(Array.isArray(req.result) ? (req.result as Partial<Product>[]) : undefined);
+      };
+      req.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(req.error || new Error('Failed to read catalog from IndexedDB.'));
+      };
+    } catch (e) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error('IndexedDB read failed.'));
+      }
+    }
   });
 }
 
 async function writeIdbCatalogRaw(products: Product[]): Promise<void> {
   const db = await openCatalogDb();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
-    const store = tx.objectStore(IDB_STORE_NAME);
-    store.put(products, IDB_CATALOG_KEY);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error || new Error('Failed to write catalog to IndexedDB.'));
-    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted.'));
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error('IndexedDB write timed out.'));
+      }
+    }, 20000);
+    try {
+      const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(IDB_STORE_NAME);
+      store.put(products, IDB_CATALOG_KEY);
+      tx.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      tx.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(tx.error || new Error('Failed to write catalog to IndexedDB.'));
+      };
+      tx.onabort = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(tx.error || new Error('IndexedDB transaction aborted.'));
+      };
+    } catch (e) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error('IndexedDB write failed.'));
+      }
+    }
   });
 }
 
-export const PUBLIC_BACKUP_URL = '/json.txt';
+export const PUBLIC_BACKUP_URL = '/novapicks-backup-2026-12-10.json';
+export const PREVIEW_ASSET_BACKUP_URL = '/assets/aistudio/json_e695e32a.txt';
 export const LS_CLEARED_KEY = 'novapicks_catalog_cleared';
 export const LS_REMOTE_SYNC_KEY = 'novapicks_remote_sync_version';
+const LS_DELETED_IDS_KEY = 'novapicks_deleted_seed_ids';
 
 interface RemoteCatalogPayload {
   products: Product[];
   exportedAt: string | null;
   maxUpdatedMs: number;
+}
+
+function parseCatalogJsonText(rawText: string): unknown {
+  const trimmed = rawText.replace(/^\uFEFF/, '').trim();
+  if (!trimmed || trimmed.startsWith('<')) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    let out = '';
+    let inStr = false;
+    let esc = false;
+    let prefix = '';
+    for (let i = 0; i < trimmed.length; i++) {
+      const ch = trimmed[i];
+      if (inStr) {
+        if (esc) {
+          out += ch;
+          esc = false;
+          continue;
+        }
+        if (ch === '\\') {
+          out += ch;
+          esc = true;
+          continue;
+        }
+        if (ch === '"') {
+          out += ch;
+          inStr = false;
+          prefix = '';
+          continue;
+        }
+        const code = ch.charCodeAt(0);
+        if (code === 10 || code === 13) {
+          if (!prefix.startsWith('data:')) {
+            out += ' ';
+          }
+          continue;
+        }
+        if (code < 32) {
+          out += ' ';
+          continue;
+        }
+        if (prefix.length < 8) prefix += ch;
+        out += ch;
+      } else {
+        if (ch === '"') {
+          inStr = true;
+          prefix = '';
+        }
+        out += ch;
+      }
+    }
+    return JSON.parse(out);
+  }
 }
 
 function getMaxUpdatedMs(items: Product[], exportedAt?: string | null): number {
@@ -390,57 +499,59 @@ function getMaxUpdatedMs(items: Product[], exportedAt?: string | null): number {
 async function fetchPublicBackupPayload(
   url: string = PUBLIC_BACKUP_URL
 ): Promise<RemoteCatalogPayload | null> {
-  try {
-    const sep = url.includes('?') ? '&' : '?';
-    const bustUrl = `${url}${sep}v=${Date.now()}`;
-    let response: Response;
+  const candidates =
+    url === PUBLIC_BACKUP_URL ? [PUBLIC_BACKUP_URL, PREVIEW_ASSET_BACKUP_URL] : [url];
+
+  for (const candidateUrl of candidates) {
     try {
-      response = await fetch(bustUrl, { cache: 'no-store' });
-    } catch {
-      response = await fetch(bustUrl);
-    }
-    if (!response.ok) return null;
+      const response = await fetch(candidateUrl);
+      if (!response.ok) continue;
 
-    const rawText = await response.text();
-    const trimmed = rawText.replace(/^\uFEFF/, '').trim();
-    if (!trimmed || trimmed.startsWith('<')) return null;
+      const rawText = await response.text();
+      const data = parseCatalogJsonText(rawText) as
+        | { products?: unknown; exportedAt?: unknown }
+        | unknown[]
+        | null;
+      if (!data) continue;
 
-    const data = JSON.parse(trimmed) as { products?: unknown; exportedAt?: unknown } | unknown[];
-    const extracted = Array.isArray(data)
-      ? data
-      : data && typeof data === 'object' && Array.isArray(data.products)
-        ? data.products
-        : null;
+      const extracted = Array.isArray(data)
+        ? data
+        : data && typeof data === 'object' && Array.isArray(data.products)
+          ? data.products
+          : null;
 
-    if (!extracted || extracted.length === 0) return null;
+      if (!extracted || extracted.length === 0) continue;
 
-    const products: Product[] = [];
-    for (const item of extracted) {
-      if (!item || typeof item !== 'object') continue;
-      try {
-        products.push(normalizeProduct(item as Partial<Product>));
-      } catch {
-        // skip single malformed entry instead of aborting entire catalog
+      const products: Product[] = [];
+      for (const item of extracted) {
+        if (!item || typeof item !== 'object') continue;
+        try {
+          products.push(normalizeProduct(item as Partial<Product>));
+        } catch {
+          // skip single malformed entry instead of aborting entire catalog
+        }
       }
+      if (products.length === 0) continue;
+
+      const exportedAt =
+        !Array.isArray(data) &&
+        data &&
+        typeof data === 'object' &&
+        typeof data.exportedAt === 'string'
+          ? data.exportedAt
+          : null;
+
+      return {
+        products,
+        exportedAt,
+        maxUpdatedMs: getMaxUpdatedMs(products, exportedAt),
+      };
+    } catch {
+      continue;
     }
-    if (products.length === 0) return null;
-
-    const exportedAt =
-      !Array.isArray(data) &&
-      data &&
-      typeof data === 'object' &&
-      typeof data.exportedAt === 'string'
-        ? data.exportedAt
-        : null;
-
-    return {
-      products,
-      exportedAt,
-      maxUpdatedMs: getMaxUpdatedMs(products, exportedAt),
-    };
-  } catch {
-    return null;
   }
+
+  return null;
 }
 
 export async function fetchPublicBackupCatalog(
@@ -533,12 +644,66 @@ async function readCurrentStoredCatalog(): Promise<{
     if (idbRaw.length > 0) {
       return { products: idbRaw.map(normalizeProduct), idbAvailable, clearedByOwner };
     }
-    if (clearedByOwner || lsInitialized) {
+    if (clearedByOwner) {
       return { products: [], idbAvailable, clearedByOwner };
     }
   }
 
   return { products: null, idbAvailable, clearedByOwner };
+}
+
+function readDeletedProductIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(LS_DELETED_IDS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function recordDeletedProductId(id: string): void {
+  try {
+    const set = readDeletedProductIds();
+    set.add(id);
+    localStorage.setItem(LS_DELETED_IDS_KEY, JSON.stringify([...set]));
+  } catch {
+    // ignore
+  }
+}
+
+function clearDeletedProductIds(): void {
+  try {
+    localStorage.removeItem(LS_DELETED_IDS_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function mergeCatalogWithMissingSeeds(
+  existing: Product[],
+  seedPool: Product[]
+): { merged: Product[]; addedCount: number } {
+  const existingIds = new Set(existing.map((p) => p.id));
+  const deletedIds = readDeletedProductIds();
+  const seenSeedIds = new Set<string>();
+  const missing: Product[] = [];
+
+  for (const seed of seedPool) {
+    if (!existingIds.has(seed.id) && !deletedIds.has(seed.id) && !seenSeedIds.has(seed.id)) {
+      seenSeedIds.add(seed.id);
+      missing.push(seed);
+    }
+  }
+
+  if (missing.length === 0) {
+    return { merged: existing, addedCount: 0 };
+  }
+
+  return {
+    merged: [...existing, ...missing],
+    addedCount: missing.length,
+  };
 }
 
 export async function loadLocalCatalog(): Promise<Product[]> {
@@ -548,66 +713,42 @@ export async function loadLocalCatalog(): Promise<Product[]> {
     return [];
   }
 
-  // Always check /json.txt so old caches (e.g. 6 SEED_PRODUCTS) or outdated catalogs
-  // automatically upgrade to the full /json.txt catalog without clearing browser storage.
   const remote = await fetchPublicBackupPayload(PUBLIC_BACKUP_URL);
-  if (remote && remote.products.length > 0) {
-    const localCount = stored ? stored.length : 0;
-    const localMaxMs = stored ? getMaxUpdatedMs(stored) : 0;
-    const remoteSig =
-      remote.exportedAt || `${remote.products.length}:${remote.maxUpdatedMs}`;
+  const seedPool: Product[] =
+    remote && remote.products.length > 0 ? remote.products : SEED_PRODUCTS;
 
-    let lastSyncSig: string | null = null;
-    try {
-      lastSyncSig = localStorage.getItem(LS_REMOTE_SYNC_KEY);
-    } catch {
-      // ignore
-    }
-
-    const hasMoreProducts = remote.products.length > localCount;
-    const hasNewerUpdate = remoteSig !== lastSyncSig && remote.maxUpdatedMs > localMaxMs;
-
-    if (localCount === 0 || hasMoreProducts || hasNewerUpdate) {
-      if (idbAvailable) {
-        try {
-          await writeIdbCatalogRaw(remote.products);
-        } catch {
-          // ignore
-        }
-      }
-      try {
-        localStorage.setItem(LS_INIT_KEY, 'true');
-        localStorage.setItem(LS_REMOTE_SYNC_KEY, remoteSig);
-        localStorage.removeItem(LS_CLEARED_KEY);
-      } catch {
-        // ignore
-      }
-      return remote.products;
-    }
-  }
-
+  // If IndexedDB already has products saved, NEVER overwrite or reset them:
+  // load all saved items and merge ONLY missing seed products by ID.
   if (stored !== null && stored.length > 0) {
-    return stored;
+    const { merged, addedCount } = mergeCatalogWithMissingSeeds(stored, seedPool);
+    if (addedCount > 0 && idbAvailable) {
+      try {
+        await saveLocalCatalog(merged);
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+    return merged;
   }
 
-  // Fallback to SEED_PRODUCTS only if /json.txt could not be reached
+  const initialCatalog =
+    remote && remote.products.length > 0 ? remote.products : SEED_PRODUCTS;
+
   if (idbAvailable) {
     try {
-      await writeIdbCatalogRaw(SEED_PRODUCTS);
-    } catch {
-      // ignore
+      await saveLocalCatalog(initialCatalog);
+    } catch (e) {
+      console.warn(e);
     }
   }
-  try {
-    localStorage.setItem(LS_INIT_KEY, 'true');
-  } catch {
-    // ignore
-  }
-  return SEED_PRODUCTS;
+  return initialCatalog;
 }
 
 export async function saveLocalCatalog(products: Product[]): Promise<void> {
   try {
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      void navigator.storage.persist().catch(() => {});
+    }
     await writeIdbCatalogRaw(products);
     try {
       localStorage.setItem(LS_INIT_KEY, 'true');
@@ -861,11 +1002,13 @@ export async function deleteLocalProduct(id: string): Promise<Product[]> {
   const { products: stored } = await readCurrentStoredCatalog();
   const current = stored !== null ? stored : await loadLocalCatalog();
   const next = current.filter((p) => p.id !== id);
+  recordDeletedProductId(id);
   await saveLocalCatalog(next);
   return next;
 }
 
 export async function clearAllLocalProducts(): Promise<Product[]> {
+  clearDeletedProductIds();
   await saveLocalCatalog([]);
   try {
     localStorage.setItem(LS_CLEARED_KEY, 'true');
@@ -877,6 +1020,7 @@ export async function clearAllLocalProducts(): Promise<Product[]> {
 
 export async function importLocalCatalogBackup(rawItems: Partial<Product>[]): Promise<Product[]> {
   const normalized = rawItems.map(normalizeProduct);
+  clearDeletedProductIds();
   await saveLocalCatalog(normalized);
   return normalized;
 }
