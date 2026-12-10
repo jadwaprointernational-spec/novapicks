@@ -1930,7 +1930,7 @@ function openCatalogDb(): Promise<IDBDatabase> {
         idbPromise = null;
         reject(new Error('IndexedDB open timed out.'));
       }
-    }, 1500);
+    }, 5000);
 
     try {
       const request = indexedDB.open(IDB_NAME, IDB_VERSION);
@@ -1990,7 +1990,7 @@ async function readIdbCatalogRaw(): Promise<Partial<Product>[] | undefined> {
         settled = true;
         reject(new Error('IndexedDB read timed out.'));
       }
-    }, 1500);
+    }, 20000);
     try {
       const tx = db.transaction(IDB_STORE_NAME, 'readonly');
       const store = tx.objectStore(IDB_STORE_NAME);
@@ -2026,7 +2026,7 @@ async function writeIdbCatalogRaw(products: Product[]): Promise<void> {
         settled = true;
         reject(new Error('IndexedDB write timed out.'));
       }
-    }, 1500);
+    }, 20000);
     try {
       const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
       const store = tx.objectStore(IDB_STORE_NAME);
@@ -2142,7 +2142,7 @@ async function readCurrentStoredCatalog(): Promise<{
     if (idbRaw.length > 0) {
       return { products: idbRaw.map(normalizeProduct), idbAvailable, clearedByOwner };
     }
-    if (clearedByOwner || lsInitialized) {
+    if (clearedByOwner) {
       return { products: [], idbAvailable, clearedByOwner };
     }
   }
@@ -2150,30 +2150,106 @@ async function readCurrentStoredCatalog(): Promise<{
   return { products: null, idbAvailable, clearedByOwner };
 }
 
+const LS_DELETED_IDS_KEY = 'novapicks_deleted_seed_ids';
+
+function readDeletedProductIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(LS_DELETED_IDS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function recordDeletedProductId(id: string): void {
+  try {
+    const set = readDeletedProductIds();
+    set.add(id);
+    localStorage.setItem(LS_DELETED_IDS_KEY, JSON.stringify([...set]));
+  } catch {
+    // ignore
+  }
+}
+
+function clearDeletedProductIds(): void {
+  try {
+    localStorage.removeItem(LS_DELETED_IDS_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function mergeCatalogWithMissingSeeds(
+  existing: Product[],
+  seedPool: Product[]
+): { merged: Product[]; addedCount: number } {
+  const existingIds = new Set(existing.map((p) => p.id));
+  const deletedIds = readDeletedProductIds();
+  const seenSeedIds = new Set<string>();
+  const missing: Product[] = [];
+
+  for (const seed of seedPool) {
+    if (!existingIds.has(seed.id) && !deletedIds.has(seed.id) && !seenSeedIds.has(seed.id)) {
+      seenSeedIds.add(seed.id);
+      missing.push(seed);
+    }
+  }
+
+  if (missing.length === 0) {
+    return { merged: existing, addedCount: 0 };
+  }
+
+  return {
+    merged: [...existing, ...missing],
+    addedCount: missing.length,
+  };
+}
+
 export async function loadLocalCatalog(): Promise<Product[]> {
-  const { products: stored, clearedByOwner } = await readCurrentStoredCatalog();
+  const { products: stored, idbAvailable, clearedByOwner } = await readCurrentStoredCatalog();
 
   if (clearedByOwner && stored !== null && stored.length === 0) {
     return [];
   }
 
-  // Always check /json.txt directly in RAM without persisting the 5.5MB file to IndexedDB/localStorage
   const remote = await fetchPublicBackupPayload(AUTO_BACKUP_URL);
-  if (remote && remote.products.length > 0) {
-    if (!stored || remote.products.length >= stored.length) {
-      return remote.products;
+  const seedPool: Product[] =
+    remote && remote.products.length > 0 ? remote.products : SEED_PRODUCTS;
+
+  // If IndexedDB already has products saved, NEVER overwrite or reset them:
+  // load all saved items and append only any missing seed products by ID.
+  if (stored !== null && stored.length > 0) {
+    const { merged, addedCount } = mergeCatalogWithMissingSeeds(stored, seedPool);
+    if (addedCount > 0 && idbAvailable) {
+      try {
+        await saveLocalCatalog(merged);
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+    return merged;
+  }
+
+  // First-time empty IndexedDB: initialize from remote 116-product JSON or SEED_PRODUCTS
+  const initialCatalog =
+    remote && remote.products.length > 0 ? remote.products : SEED_PRODUCTS;
+
+  if (idbAvailable) {
+    try {
+      await saveLocalCatalog(initialCatalog);
+    } catch (e) {
+      console.warn(e);
     }
   }
-
-  if (stored !== null && stored.length > 0) {
-    return stored;
-  }
-
-  return SEED_PRODUCTS;
+  return initialCatalog;
 }
 
 export async function saveLocalCatalog(products: Product[]): Promise<void> {
   try {
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      void navigator.storage.persist().catch(() => {});
+    }
     await writeIdbCatalogRaw(products);
     try {
       localStorage.setItem(LS_INIT_KEY, 'true');
@@ -2182,7 +2258,7 @@ export async function saveLocalCatalog(products: Product[]): Promise<void> {
         localStorage.removeItem(LS_CLEARED_KEY);
       }
     } catch {
-      // ignore
+      // ignore tiny metadata flag issues
     }
   } catch (err) {
     throw new Error(
@@ -2427,11 +2503,13 @@ export async function deleteLocalProduct(id: string): Promise<Product[]> {
   const { products: stored } = await readCurrentStoredCatalog();
   const current = stored !== null ? stored : await loadLocalCatalog();
   const next = current.filter((p) => p.id !== id);
+  recordDeletedProductId(id);
   await saveLocalCatalog(next);
   return next;
 }
 
 export async function clearAllLocalProducts(): Promise<Product[]> {
+  clearDeletedProductIds();
   await saveLocalCatalog([]);
   try {
     localStorage.setItem(LS_CLEARED_KEY, 'true');
@@ -2443,13 +2521,14 @@ export async function clearAllLocalProducts(): Promise<Product[]> {
 
 export async function importLocalCatalogBackup(rawItems: Partial<Product>[]): Promise<Product[]> {
   const normalized = rawItems.map(normalizeProduct);
+  clearDeletedProductIds();
   await saveLocalCatalog(normalized);
   return normalized;
 }
 
 export const LS_CLEARED_KEY = 'novapicks_catalog_cleared';
 export const LS_REMOTE_SYNC_KEY = 'novapicks_remote_sync_version';
-export const AUTO_BACKUP_URL = '/json.txt';
+export const AUTO_BACKUP_URL = '/novapicks-backup-2026-12-10.json';
 export const PREVIEW_ASSET_BACKUP_URL = '/assets/aistudio/json_e695e32a.txt';
 export const FALLBACK_BACKUP_URL = '/novapicks-backup-2026-12-06.json';
 export const AUTO_BACKUP_MIN_PRODUCTS = 10;
@@ -5946,17 +6025,27 @@ export function AdminModal({
 
           <div className="flex items-center gap-2">
             {token && (
-              <button
-                type="button"
-                onClick={() => {
-                  lockLocalAdminSession();
-                  setToken(null);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#0F1938] hover:bg-slate-800 border border-[#D4AF37]/25 text-slate-200 rounded-lg transition-colors cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>{t.logout}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleExportBackup}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#10B981] hover:bg-[#059669] text-[#050A18] rounded-lg transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export Backup (JSON)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    lockLocalAdminSession();
+                    setToken(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#0F1938] hover:bg-slate-800 border border-[#D4AF37]/25 text-slate-200 rounded-lg transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>{t.logout}</span>
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -6859,7 +6948,7 @@ export function AdminModal({
                           className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#050A18] text-xs font-bold cursor-pointer transition-colors"
                         >
                           <Download className="w-3.5 h-3.5" />
-                          <span>Export Backup</span>
+                          <span>Export Backup (JSON)</span>
                         </button>
 
                         <label className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold cursor-pointer transition-colors">
@@ -7574,59 +7663,72 @@ export default function App() {
   useEffect(() => {
     let active = true;
 
-    const loadCatalogInRam = async () => {
-      const catalogUrls = [AUTO_BACKUP_URL, PREVIEW_ASSET_BACKUP_URL];
+    const initializeCatalog = async () => {
+      // 1. Check IndexedDB FIRST (and migrate any legacy localStorage items)
+      let storedProducts: Product[] | null = null;
+      let idbAvailable = true;
+      let clearedByOwner = false;
 
-      for (const catalogUrl of catalogUrls) {
-        try {
-          const response = await fetch(catalogUrl);
-          if (!response.ok) continue;
+      try {
+        const storedState = await readCurrentStoredCatalog();
+        storedProducts = storedState.products;
+        idbAvailable = storedState.idbAvailable;
+        clearedByOwner = storedState.clearedByOwner;
+      } catch (e) {
+        idbAvailable = false;
+        console.warn(e);
+      }
 
-          const rawText = await response.text();
-          const data = parseCatalogJsonText(rawText) as { products?: unknown } | unknown[] | null;
-          if (!data) continue;
+      if (!active) return;
 
-          const items = Array.isArray(data)
-            ? data
-            : data && typeof data === 'object' && Array.isArray(data.products)
-              ? data.products
-              : null;
+      if (clearedByOwner && storedProducts !== null && storedProducts.length === 0) {
+        setProducts([]);
+        return;
+      }
 
-          if (Array.isArray(items) && items.length > 0) {
-            const loadedProducts: Product[] = [];
-            for (const item of items) {
-              if (!item || typeof item !== 'object') continue;
-              try {
-                loadedProducts.push(normalizeProduct(item as Partial<Product>));
-              } catch {
-                // skip malformed single item without breaking the full catalog
-              }
-            }
+      // Immediately render ALL products already saved in IndexedDB (never lose user additions on refresh)
+      if (storedProducts !== null && storedProducts.length > 0) {
+        setProducts(storedProducts);
+      }
 
-            if (loadedProducts.length > 0) {
-              if (active) {
-                setProducts(loadedProducts);
-              }
-              return;
+      // 2. Load remote seed catalog (/novapicks-backup-2026-12-10.json) to either seed empty IndexedDB
+      //    or merge ONLY missing seed products by ID without overwriting/deleting user-added items.
+      const remote = await fetchPublicBackupPayload(AUTO_BACKUP_URL);
+      if (!active) return;
+
+      const seedPool: Product[] =
+        remote && remote.products.length > 0 ? remote.products : SEED_PRODUCTS;
+
+      if (storedProducts !== null && storedProducts.length > 0) {
+        const { merged, addedCount } = mergeCatalogWithMissingSeeds(storedProducts, seedPool);
+        if (addedCount > 0) {
+          setProducts(merged);
+          if (idbAvailable) {
+            try {
+              await saveLocalCatalog(merged);
+            } catch (e) {
+              console.warn(e);
             }
           }
+        }
+        return;
+      }
+
+      // Empty IndexedDB (first visit): display initial catalog immediately and persist to IndexedDB
+      const initialCatalog =
+        remote && remote.products.length > 0 ? remote.products : SEED_PRODUCTS;
+      setProducts(initialCatalog);
+
+      if (idbAvailable) {
+        try {
+          await saveLocalCatalog(initialCatalog);
         } catch (e) {
           console.warn(e);
         }
       }
-
-      // Fallback only if remote JSON could not be reached
-      try {
-        const storedState = await readCurrentStoredCatalog();
-        if (active && storedState.products && storedState.products.length > 0) {
-          setProducts(storedState.products);
-        }
-      } catch (e) {
-        console.warn(e);
-      }
     };
 
-    void loadCatalogInRam();
+    void initializeCatalog();
 
     return () => {
       active = false;
