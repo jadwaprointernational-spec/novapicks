@@ -2953,6 +2953,45 @@ export function deleteLocalSubscriber(id: string): NewsletterSubscriber[] {
   return next;
 }
 
+const WEB3FORMS_ENDPOINT = 'https://api.web3forms.com/submit';
+const WEB3FORMS_ACCESS_KEY = 'f4643a45-9cea-4524-85bd-b4f125911fec';
+
+export async function submitToWeb3Forms(
+  fields: Record<string, string | number>
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const response = await fetch(WEB3FORMS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        access_key: WEB3FORMS_ACCESS_KEY,
+        ...fields,
+      }),
+    });
+
+    const data = (await response.json().catch(() => null)) as
+      | { success?: boolean; message?: string }
+      | null;
+
+    if (!response.ok || !data?.success) {
+      return {
+        ok: false,
+        error: data?.message || 'Submission failed. Please try again.',
+      };
+    }
+
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error: 'Network error. Please check your connection and try again.',
+    };
+  }
+}
+
 function fallbackHashString(input: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
@@ -4784,12 +4823,22 @@ export function DealConciergeSection({
   const [errorMsg, setErrorMsg] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
+    const trimmedQuery = productQuery.trim();
     const numericBudget = Number(budgetUsd);
-    if (!name.trim() || !email.trim() || !productQuery.trim() || !Number.isFinite(numericBudget) || numericBudget <= 0) {
+
+    if (
+      !trimmedName ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) ||
+      !trimmedQuery ||
+      !Number.isFinite(numericBudget) ||
+      numericBudget <= 0
+    ) {
       setErrorMsg(
         lang === 'ar'
           ? 'يرجى تعبئة الاسم والبريد الإلكتروني واسم المنتج والميزانية بشكل صحيح.'
@@ -4800,16 +4849,33 @@ export function DealConciergeSection({
 
     setSubmitting(true);
     try {
-      const result = submitLocalCustomerRequest({
-        name: name.trim(),
-        email: email.trim(),
-        productQuery: productQuery.trim(),
-        budgetUsd: numericBudget,
+      const web3Result = await submitToWeb3Forms({
+        subject: `NovaPicks Product Request: ${trimmedQuery}`,
+        from_name: 'NovaPicks Storefront',
+        form_type: 'Request Any Product',
+        name: trimmedName,
+        email: trimmedEmail,
+        product: trimmedQuery,
+        budget_usd: Number(numericBudget.toFixed(2)),
+        language: lang,
       });
-      if (!result.ok) {
-        setErrorMsg(result.error);
+
+      if (!web3Result.ok) {
+        setErrorMsg(
+          lang === 'ar'
+            ? 'تعذّر إرسال الطلب حالياً. يرجى المحاولة مرة أخرى.'
+            : web3Result.error
+        );
         return;
       }
+
+      submitLocalCustomerRequest({
+        name: trimmedName,
+        email: trimmedEmail,
+        productQuery: trimmedQuery,
+        budgetUsd: numericBudget,
+      });
+
       setSubmitted(true);
       setName('');
       setEmail('');
@@ -4885,10 +4951,11 @@ export function DealConciergeSection({
                     <input
                       type="text"
                       required
+                      disabled={submitting}
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder={lang === 'ar' ? 'الاسم الكريم' : 'Alex Morgan'}
-                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15] disabled:opacity-60"
                     />
                   </div>
                   <div>
@@ -4898,10 +4965,11 @@ export function DealConciergeSection({
                     <input
                       type="email"
                       required
+                      disabled={submitting}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15] disabled:opacity-60"
                     />
                   </div>
                 </div>
@@ -4914,6 +4982,7 @@ export function DealConciergeSection({
                     <input
                       type="text"
                       required
+                      disabled={submitting}
                       value={productQuery}
                       onChange={(e) => setProductQuery(e.target.value)}
                       placeholder={
@@ -4921,7 +4990,7 @@ export function DealConciergeSection({
                           ? 'مثال: مكنسة روبوت ذكية أو طاحونة قهوة احترافية'
                           : 'e.g. Roborock S8 Ultra or Compact Espresso Grinder'
                       }
-                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15] disabled:opacity-60"
                     />
                   </div>
                   <div>
@@ -4931,12 +5000,13 @@ export function DealConciergeSection({
                     <input
                       type="number"
                       required
+                      disabled={submitting}
                       min="1"
                       step="1"
                       value={budgetUsd}
                       onChange={(e) => setBudgetUsd(e.target.value)}
                       placeholder="150"
-                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-[#FACC15] placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-[#FACC15] placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-[#FACC15] disabled:opacity-60"
                     />
                   </div>
                 </div>
@@ -4950,10 +5020,21 @@ export function DealConciergeSection({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full h-11 bg-[#EF4444] hover:bg-[#DC2626] disabled:opacity-60 text-white text-sm font-bold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
+                  className="w-full h-11 bg-[#EF4444] hover:bg-[#DC2626] disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-bold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                 >
-                  <Sparkles className="w-4 h-4" />
-                  <span>{submitting ? '...' : t.conciergeSubmitBtn}</span>
+                  {submitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      <span>
+                        {lang === 'ar' ? 'جاري إرسال طلبك...' : 'Sending your request...'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4 shrink-0" />
+                      <span>{t.conciergeSubmitBtn}</span>
+                    </>
+                  )}
                 </button>
               </form>
             )}
@@ -5033,7 +5114,7 @@ export function NewsletterSection({ lang }: NewsletterSectionProps) {
   const [errorMsg, setErrorMsg] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
 
-  const handleSubscribe = (e: FormEvent) => {
+  const handleSubscribe = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     const trimmed = email.trim();
@@ -5046,14 +5127,25 @@ export function NewsletterSection({ lang }: NewsletterSectionProps) {
 
     setSubmitting(true);
     try {
-      const result = subscribeLocalNewsletter(trimmed, lang);
-      if (!result.ok) {
-        setErrorMsg(result.error);
+      const web3Result = await submitToWeb3Forms({
+        subject: 'NovaPicks VIP Newsletter Subscription',
+        from_name: 'NovaPicks Storefront',
+        form_type: 'Newsletter Subscription',
+        email: trimmed,
+        language: lang,
+      });
+
+      if (!web3Result.ok) {
+        setErrorMsg(
+          lang === 'ar'
+            ? 'تعذّر إرسال الاشتراك حالياً. يرجى المحاولة مرة أخرى.'
+            : web3Result.error
+        );
         return;
       }
-      setStatusMessage(
-        result.alreadySubscribed ? t.newsletterAlreadySubscribed : t.newsletterSuccess
-      );
+
+      subscribeLocalNewsletter(trimmed, lang);
+      setStatusMessage(t.newsletterSuccess);
       setEmail('');
     } finally {
       setSubmitting(false);
@@ -5104,19 +5196,29 @@ export function NewsletterSection({ lang }: NewsletterSectionProps) {
                   <input
                     type="email"
                     required
+                    disabled={submitting}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={t.newsletterEmailPlaceholder}
                     aria-label={t.newsletterEmailPlaceholder}
-                    className="flex-1 h-11 px-3.5 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+                    className="flex-1 h-11 px-3.5 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15] disabled:opacity-60"
                   />
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="h-11 px-5 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] disabled:opacity-60 text-white text-sm font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
+                    className="h-11 px-5 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                   >
-                    <Sparkles className="w-4 h-4 shrink-0" />
-                    <span>{submitting ? '...' : t.newsletterSubscribeBtn}</span>
+                    {submitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                        <span>{lang === 'ar' ? 'جاري الاشتراك...' : 'Subscribing...'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4 shrink-0" />
+                        <span>{t.newsletterSubscribeBtn}</span>
+                      </>
+                    )}
                   </button>
                 </div>
 

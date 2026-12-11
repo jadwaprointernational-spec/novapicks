@@ -1225,6 +1225,45 @@ export function deleteLocalSubscriber(id: string): NewsletterSubscriber[] {
   return next;
 }
 
+const WEB3FORMS_ENDPOINT = 'https://api.web3forms.com/submit';
+const WEB3FORMS_ACCESS_KEY = 'f4643a45-9cea-4524-85bd-b4f125911fec';
+
+export async function submitToWeb3Forms(
+  fields: Record<string, string | number>
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const response = await fetch(WEB3FORMS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        access_key: WEB3FORMS_ACCESS_KEY,
+        ...fields,
+      }),
+    });
+
+    const data = (await response.json().catch(() => null)) as
+      | { success?: boolean; message?: string }
+      | null;
+
+    if (!response.ok || !data?.success) {
+      return {
+        ok: false,
+        error: data?.message || 'Submission failed. Please try again.',
+      };
+    }
+
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error: 'Network error. Please check your connection and try again.',
+    };
+  }
+}
+
 /* ---------------- Persistent Local Owner Auth ---------------- */
 
 function fallbackHashString(input: string): string {
