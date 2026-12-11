@@ -37,6 +37,7 @@ import {
   Tag,
   Target,
   Trash2,
+  TrendingUp,
   Upload,
   X,
   Zap,
@@ -235,7 +236,10 @@ export const COPY: Record<
     };
     productOfDayTitle: string;
     trendingTitle: string;
+    trendingNowTitle: string;
+    trendingNowSubtitle: string;
     trendingTopPicksTitle: string;
+    viewDetails: string;
     showInTrendingLabel: string;
     allFilterShort: string;
     dealEndsIn: string;
@@ -368,7 +372,10 @@ export const COPY: Record<
     },
     productOfDayTitle: 'Product of the Day',
     trendingTitle: 'Hot Trending This Week',
+    trendingNowTitle: 'Trending Now',
+    trendingNowSubtitle: 'Latest 4 curated finds',
     trendingTopPicksTitle: '🔥 Trending & Top Picks',
+    viewDetails: 'Details',
     showInTrendingLabel: 'Show in Trending (عرض في قسم الترند)',
     allFilterShort: 'All',
     dealEndsIn: '',
@@ -513,7 +520,10 @@ export const COPY: Record<
     },
     productOfDayTitle: 'منتج اليوم',
     trendingTitle: 'تريند الأسبوع الساخن',
+    trendingNowTitle: 'الرائج الآن',
+    trendingNowSubtitle: 'أحدث 4 منتجات مختارة',
     trendingTopPicksTitle: '🔥 المنتجات الرائجة والمختارة',
+    viewDetails: 'التفاصيل',
     showInTrendingLabel: 'عرض في قسم الترند (Show in Trending)',
     allFilterShort: 'الكل',
     dealEndsIn: '',
@@ -4166,6 +4176,11 @@ export function ProductDetailModal({
   const [showVideo, setShowVideo] = useState(false);
   const [imgError, setImgError] = useState(false);
 
+  useEffect(() => {
+    setShowVideo(false);
+    setImgError(false);
+  }, [product?.id]);
+
   if (!product) return null;
 
   const t = COPY[lang];
@@ -7728,21 +7743,90 @@ export default function App() {
     tag.setAttribute('content', settings.gscVerificationCode);
   }, [settings.gscVerificationCode]);
 
-  // Handle deep-linked ?product=<slug>
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const slug = params.get('product');
-    if (slug && products.length > 0) {
-      setHighlightedSlug(slug);
-      const matched = products.find((p) => p.slug === slug || p.id === slug);
-      if (matched) {
-        setTimeout(() => {
-          const el = document.getElementById(`product-${matched.slug}`);
-          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }, 250);
+  const handledDeepLinkRef = useRef<string | null>(null);
+
+  const findProductByParam = (list: Product[], rawParam: string): Product | undefined => {
+    const trimmed = rawParam.trim();
+    if (!trimmed) return undefined;
+    const lower = trimmed.toLowerCase();
+    return (
+      list.find((p) => p.id === trimmed || p.slug === trimmed) ||
+      list.find((p) => p.id.toLowerCase() === lower || p.slug.toLowerCase() === lower)
+    );
+  };
+
+  const openProductDetail = (product: Product) => {
+    setDetailProduct(product);
+    setHighlightedSlug(product.slug);
+    if (typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('product', product.slug);
+        handledDeepLinkRef.current = product.slug;
+        window.history.pushState({ productSlug: product.slug }, '', url.toString());
+      } catch {
+        // ignore URL update failures
       }
     }
-  }, [products.length]);
+  };
+
+  const closeProductDetail = () => {
+    setDetailProduct(null);
+    if (typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('product')) {
+          url.searchParams.delete('product');
+          window.history.replaceState(null, '', url.toString());
+        }
+        handledDeepLinkRef.current = null;
+      } catch {
+        // ignore URL update failures
+      }
+    }
+  };
+
+  // Handle deep-linked ?product=<id_or_slug> and automatically open its details view immediately
+  useEffect(() => {
+    if (typeof window === 'undefined' || products.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const param = params.get('product');
+    if (!param) return;
+    if (handledDeepLinkRef.current === param) return;
+
+    const matched = findProductByParam(products, param);
+    if (matched) {
+      handledDeepLinkRef.current = param;
+      setHighlightedSlug(matched.slug);
+      setDetailProduct(matched);
+      setTimeout(() => {
+        const el = document.getElementById(`product-${matched.slug}`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 250);
+    }
+  }, [products]);
+
+  // Keep modal synchronized with browser Back/Forward navigation on ?product=...
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const param = params.get('product');
+      if (!param) {
+        handledDeepLinkRef.current = null;
+        setDetailProduct(null);
+        return;
+      }
+      const matched = findProductByParam(products, param);
+      if (matched) {
+        handledDeepLinkRef.current = param;
+        setHighlightedSlug(matched.slug);
+        setDetailProduct(matched);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [products]);
 
   const productOfDay = useMemo(
     () => products.find((p) => p.isProductOfTheDay) || products[0],
@@ -7767,6 +7851,23 @@ export default function App() {
     );
     return [...trendingItems, ...featuredFallback].slice(0, 4);
   }, [products]);
+
+  const trendingNowProducts = useMemo(() => {
+    const pool =
+      activeCategory === 'all'
+        ? products
+        : products.filter((p) => p.category === activeCategory);
+
+    return pool
+      .map((item, idx) => ({
+        item,
+        idx,
+        ts: Date.parse(item.createdAt || item.updatedAt || '') || 0,
+      }))
+      .sort((a, b) => b.ts - a.ts || a.idx - b.idx)
+      .slice(0, 4)
+      .map((entry) => entry.item);
+  }, [products, activeCategory]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<CategoryId, number> = {
@@ -7864,6 +7965,197 @@ export default function App() {
       />
 
       <main className="flex-1">
+        {/* Section 0: Trending Now (Latest 4 Products + Quick Category Filter Pills) */}
+        {products.length > 0 && (
+          <section
+            id="trending-now"
+            aria-label={t.trendingNowTitle}
+            className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-6 pb-1"
+          >
+            <div className="bg-[#0F1938]/90 backdrop-blur-md rounded-2xl border border-[#D4AF37]/30 shadow-[0_12px_36px_rgba(2,6,23,0.5)] p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-[#070E22] border border-[#EF4444]/40 flex items-center justify-center shrink-0">
+                    <TrendingUp className="w-4 h-4 text-[#EF4444]" />
+                  </div>
+                  <h2 className="font-display text-lg sm:text-xl font-bold text-[#FACC15]">
+                    {t.trendingNowTitle}
+                  </h2>
+                  <span className="text-xs font-semibold text-[#10B981]">
+                    · {t.trendingNowSubtitle}
+                  </span>
+                </div>
+
+                {/* Quick Category Filter Pills */}
+                <div
+                  role="tablist"
+                  aria-label={t.allCategories}
+                  className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeCategory === 'all' && !wishlistOnly}
+                    onClick={() => {
+                      setWishlistOnly(false);
+                      setActiveCategory('all');
+                    }}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      activeCategory === 'all' && !wishlistOnly
+                        ? 'bg-[#FACC15] border-[#FACC15] text-[#070E22]'
+                        : 'bg-[#070E22] border-[#D4AF37]/30 text-slate-200 hover:border-[#FACC15]/70'
+                    }`}
+                  >
+                    {t.allFilterShort}
+                  </button>
+                  {visibleCategories.map((cat) => {
+                    const active = activeCategory === cat.id && !wishlistOnly;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          setWishlistOnly(false);
+                          setActiveCategory(cat.id);
+                        }}
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          active
+                            ? 'bg-[#FACC15] border-[#FACC15] text-[#070E22]'
+                            : 'bg-[#070E22] border-[#D4AF37]/30 text-slate-200 hover:border-[#FACC15]/70'
+                        }`}
+                      >
+                        {lang === 'ar' ? cat.shortAr : cat.shortEn}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                {trendingNowProducts.map((item) => {
+                  const title = lang === 'ar' ? item.nameAr : item.nameEn;
+                  const best = getBestStoreOffer(item);
+                  const cat = CATEGORIES.find((c) => c.id === item.category);
+                  const isWishlisted = wishlistIds.includes(item.id);
+
+                  return (
+                    <article
+                      key={item.id}
+                      className="group bg-[#070E22]/90 rounded-xl border border-[#D4AF37]/25 hover:border-[#FACC15]/70 transition-all duration-200 hover:-translate-y-0.5 flex flex-col overflow-hidden"
+                    >
+                      <div className="relative h-36 bg-[#050A18] overflow-hidden shrink-0">
+                        {item.imageUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => openProductDetail(item)}
+                            className="w-full h-full block cursor-pointer"
+                            aria-label={title}
+                          >
+                            <img
+                              src={item.imageUrl}
+                              alt={title}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openProductDetail(item)}
+                            className="w-full h-full block cursor-pointer"
+                            aria-label={title}
+                          >
+                            <ProductIllustration
+                              illustrationKey={item.illustrationKey}
+                              category={item.category}
+                              title={title}
+                            />
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => toggleWishlist(item.id)}
+                          aria-pressed={isWishlisted}
+                          aria-label={t.wishlistFilter}
+                          className="absolute top-2.5 end-2.5 w-8 h-8 rounded-full bg-[#070E22]/85 hover:bg-[#070E22] border border-[#D4AF37]/35 flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <Heart
+                            className={`w-3.5 h-3.5 ${
+                              isWishlisted ? 'fill-[#EF4444] text-[#EF4444]' : 'text-white'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
+                        <div>
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-medium">
+                            <span className="text-slate-300 truncate">
+                              {cat ? (lang === 'ar' ? cat.shortAr : cat.shortEn) : ''}
+                            </span>
+                            <span className="text-[#10B981] font-bold tabular-nums shrink-0">
+                              {item.rating.toFixed(1)} ★
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openProductDetail(item)}
+                            className="mt-1 text-start cursor-pointer w-full"
+                          >
+                            <h3 className="font-display text-sm font-bold text-[#E5C158] group-hover:text-[#FACC15] transition-colors line-clamp-2 leading-snug">
+                              {title}
+                            </h3>
+                          </button>
+                        </div>
+
+                        <div className="pt-2.5 border-t border-[#D4AF37]/15 space-y-2">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="flex items-baseline gap-1.5">
+                              <span className="font-display text-base font-bold text-[#FACC15] tabular-nums">
+                                {formatPrice(best.priceUsd, currency)}
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                {lang === 'ar' ? 'وقت الإدراج' : 'when listed'}
+                              </span>
+                            </div>
+                            <span className="text-[11px] font-semibold text-[#10B981]">
+                              {best.storeName}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <a
+                              href={best.affiliateUrl}
+                              target="_blank"
+                              rel="noopener noreferrer sponsored"
+                              className="flex-1 h-8 px-2.5 inline-flex items-center justify-center gap-1 bg-[#EF4444] hover:bg-[#DC2626] text-white text-[11px] font-bold rounded-lg transition-colors whitespace-nowrap"
+                            >
+                              <span className="truncate">
+                                {t.checkPriceCta} {best.storeName}
+                              </span>
+                              <ArrowUpRight className="w-3 h-3 shrink-0" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => openProductDetail(item)}
+                              className="h-8 px-2.5 border border-[#D4AF37]/35 bg-[#0F1938] hover:border-[#FACC15] text-[#FACC15] text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                            >
+                              {t.viewDetails}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* Section 1: Royal Value Proposition + Product of the Day & Trending */}
         <HeroSpotlight
           productOfDay={productOfDay}
@@ -7872,7 +8164,7 @@ export default function App() {
           currency={currency}
           wishlistIds={wishlistIds}
           onToggleWishlist={toggleWishlist}
-          onOpenProductDetail={setDetailProduct}
+          onOpenProductDetail={openProductDetail}
         />
 
         {/* Section 1.5: Standalone 🔥 Trending & Top Picks (Outside Categories) */}
@@ -7910,7 +8202,7 @@ export default function App() {
                         {item.imageUrl ? (
                           <button
                             type="button"
-                            onClick={() => setDetailProduct(item)}
+                            onClick={() => openProductDetail(item)}
                             className="w-full h-full block cursor-pointer"
                             aria-label={title}
                           >
@@ -7924,7 +8216,7 @@ export default function App() {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => setDetailProduct(item)}
+                            onClick={() => openProductDetail(item)}
                             className="w-full h-full block cursor-pointer"
                             aria-label={title}
                           >
@@ -7975,7 +8267,7 @@ export default function App() {
                           </div>
                           <button
                             type="button"
-                            onClick={() => setDetailProduct(item)}
+                            onClick={() => openProductDetail(item)}
                             className="mt-1.5 text-start cursor-pointer"
                           >
                             <h3 className="font-display text-base font-bold text-[#E5C158] group-hover:text-[#FACC15] transition-colors line-clamp-2 leading-snug">
@@ -8013,7 +8305,7 @@ export default function App() {
                             </a>
                             <button
                               type="button"
-                              onClick={() => setDetailProduct(item)}
+                              onClick={() => openProductDetail(item)}
                               className="h-9 px-3 border border-[#D4AF37]/35 bg-[#0F1938] hover:border-[#FACC15] text-[#FACC15] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                             >
                               {lang === 'ar' ? 'المراجعة' : 'Review'}
@@ -8239,7 +8531,7 @@ export default function App() {
                   currency={currency}
                   isWishlisted={wishlistIds.includes(product.id)}
                   onToggleWishlist={toggleWishlist}
-                  onOpenDetail={setDetailProduct}
+                  onOpenDetail={openProductDetail}
                   highlighted={highlightedSlug === product.slug}
                 />
               ))}
@@ -8368,7 +8660,7 @@ export default function App() {
       {/* Product Detail & 6-Store Comparison Review Modal */}
       <ProductDetailModal
         product={detailProduct}
-        onClose={() => setDetailProduct(null)}
+        onClose={closeProductDetail}
         lang={lang}
         currency={currency}
         isWishlisted={detailProduct ? wishlistIds.includes(detailProduct.id) : false}

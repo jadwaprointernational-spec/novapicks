@@ -5,9 +5,10 @@ export type Currency = 'USD' | 'EUR' | 'AED';
 export type CategoryId =
   | 'smart-home'
   | 'kitchen'
-  | 'gardening'
   | 'travel'
-  | 'smartphone';
+  | 'smartphone'
+  | 'gardening'
+  | 'pets';
 
 export type StoreName = 'Amazon' | 'eBay' | 'AliExpress' | 'Temu' | 'Walmart';
 
@@ -133,6 +134,20 @@ export const CATEGORIES: CategoryMeta[] = [
     shortAr: 'المطبخ',
   },
   {
+    id: 'travel',
+    labelEn: 'Travel & Camping Gear',
+    labelAr: 'السفر والتخييم',
+    shortEn: 'Travel',
+    shortAr: 'السفر والتخييم',
+  },
+  {
+    id: 'smartphone',
+    labelEn: 'Smartphone Accessories',
+    labelAr: 'إكسسوارات الهواتف الذكية',
+    shortEn: 'Smartphones',
+    shortAr: 'الهواتف',
+  },
+  {
     id: 'gardening',
     labelEn: 'Home Gardening',
     labelAr: 'الزراعة المنزلية والحدائق',
@@ -140,18 +155,11 @@ export const CATEGORIES: CategoryMeta[] = [
     shortAr: 'الحدائق',
   },
   {
-    id: 'travel',
-    labelEn: 'Travel & Camping Gear',
-    labelAr: 'السفر والتخييم',
-    shortEn: 'Travel & Camp',
-    shortAr: 'السفر والتخييم',
-  },
-  {
-    id: 'smartphone',
-    labelEn: 'Smartphone Accessories',
-    labelAr: 'إكسسوارات الهواتف الذكية',
-    shortEn: 'Mobile Tech',
-    shortAr: 'الهواتف',
+    id: 'pets',
+    labelEn: 'Pets 🐾',
+    labelAr: 'الحيوانات الأليفة 🐾',
+    shortEn: 'Pets 🐾',
+    shortAr: 'الحيوانات الأليفة 🐾',
   },
 ];
 
@@ -160,3 +168,6 @@ export const CURRENCY_RATES: Record<Currency, { symbol: string; rate: number; co
   EUR: { symbol: '€', rate: 0.92, code: 'EUR' },
   AED: { symbol: 'AED ', rate: 3.67, code: 'AED' },
 };
+
+export const PUBLIC_CATALOG_JSON_URL = '/novapicks-backup-2026-12-10.json';
+export const MIN_AUTO_IMPORT_PRODUCTS = 10;

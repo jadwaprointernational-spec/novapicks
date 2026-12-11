@@ -21,12 +21,18 @@ export const LS_NEWSLETTER_KEY = 'novapicks_newsletter_subscribers';
 export const LS_ADMIN_PASS_KEY = 'novapicks_admin_password_hash';
 export const LS_ADMIN_SESSION_KEY = 'novapicks_admin_session';
 
+export const IDB_NAME = 'novapicks_db';
+export const IDB_VERSION = 1;
+export const IDB_STORE_NAME = 'catalog_store';
+export const IDB_CATALOG_KEY = 'novapicks_catalog_products';
+
 const VALID_CATEGORIES = new Set<CategoryId>([
   'smart-home',
   'kitchen',
   'gardening',
   'travel',
   'smartphone',
+  'pets',
 ]);
 
 const VALID_STORES = new Set<StoreName>(GLOBAL_STORES);
@@ -110,55 +116,128 @@ function parseStringList(raw: unknown, max = 6): string[] {
 }
 
 function normalizeProduct(p: Partial<Product>): Product {
+  const rawAny = p as Partial<Product> & {
+    offers?: unknown;
+    reviewsCount?: unknown;
+  };
   const seedMatch = p.id ? SEED_PRODUCTS.find((s) => s.id === p.id) : undefined;
 
-  const rawOffers: StoreOffer[] =
-    Array.isArray(p.storeOffers) && p.storeOffers.length > 0
-      ? p.storeOffers.filter((o) => VALID_STORES.has(o.storeName))
+  const candidateOffers = Array.isArray(p.storeOffers)
+    ? p.storeOffers
+    : Array.isArray(rawAny.offers)
+      ? rawAny.offers
+      : null;
+
+  const parsedOffers: StoreOffer[] = candidateOffers
+    ? candidateOffers
+        .map((item) => {
+          if (!item || typeof item !== 'object') return null;
+          const o = item as { storeName?: unknown; priceUsd?: unknown; affiliateUrl?: unknown };
+          const rawStore = String(o.storeName || '').trim();
+          const matchedStore =
+            GLOBAL_STORES.find((s) => s.toLowerCase() === rawStore.toLowerCase()) ||
+            (VALID_STORES.has(rawStore as StoreName) ? (rawStore as StoreName) : null);
+          if (!matchedStore) return null;
+          const price = Number(o.priceUsd);
+          const url = sanitizeSafeUrl(o.affiliateUrl, false) || 'https://www.amazon.com';
+          return {
+            storeName: matchedStore,
+            priceUsd: Number.isFinite(price) && price > 0 ? Number(price.toFixed(2)) : 49,
+            affiliateUrl: url,
+          };
+        })
+        .filter((o): o is StoreOffer => Boolean(o))
+    : [];
+
+  const fallbackStore: StoreName =
+    p.storeName && VALID_STORES.has(p.storeName) ? p.storeName : 'Amazon';
+  const fallbackPrice =
+    Number.isFinite(Number(p.priceUsd)) && Number(p.priceUsd) > 0
+      ? Number(Number(p.priceUsd).toFixed(2))
+      : 49;
+  const fallbackUrl = sanitizeSafeUrl(p.affiliateUrl, false) || 'https://www.amazon.com';
+
+  const offers: StoreOffer[] =
+    parsedOffers.length > 0
+      ? parsedOffers
       : seedMatch?.storeOffers && seedMatch.storeOffers.length > 0
         ? seedMatch.storeOffers
-        : p.storeName && VALID_STORES.has(p.storeName) && p.priceUsd && p.affiliateUrl
-          ? [{ storeName: p.storeName, priceUsd: p.priceUsd, affiliateUrl: p.affiliateUrl }]
-          : [];
+        : [{ storeName: fallbackStore, priceUsd: fallbackPrice, affiliateUrl: fallbackUrl }];
 
-  const offers = rawOffers.length > 0 ? rawOffers : seedMatch?.storeOffers || [];
   const sorted = [...offers].sort((a, b) => a.priceUsd - b.priceUsd);
   const best = sorted[0];
 
+  const nameEn =
+    typeof p.nameEn === 'string' && p.nameEn.trim()
+      ? p.nameEn.trim()
+      : typeof p.nameAr === 'string' && p.nameAr.trim()
+        ? p.nameAr.trim()
+        : 'NovaPicks Curated Product';
+  const nameAr =
+    typeof p.nameAr === 'string' && p.nameAr.trim() ? p.nameAr.trim() : nameEn;
+
+  const rawCategory =
+    typeof p.category === 'string' ? (p.category.trim().toLowerCase() as CategoryId) : 'smart-home';
+  const category: CategoryId = VALID_CATEGORIES.has(rawCategory) ? rawCategory : 'smart-home';
+
+  const parsedRating = Number(p.rating);
+  const rating =
+    Number.isFinite(parsedRating) && parsedRating >= 1 && parsedRating <= 5
+      ? Number(parsedRating.toFixed(1))
+      : 4.8;
+
+  const parsedReviewCount = Number(p.reviewCount ?? rawAny.reviewsCount);
+  const reviewCount =
+    Number.isFinite(parsedReviewCount) && parsedReviewCount > 0
+      ? Math.round(parsedReviewCount)
+      : 120;
+
+  const prosEn = parseStringList(p.prosEn, 6);
+  const prosAr = parseStringList(p.prosAr, 6);
+  const consEn = parseStringList(p.consEn, 6);
+  const consAr = parseStringList(p.consAr, 6);
+  const highlightsEn = parseStringList(p.highlightsEn, 3);
+  const highlightsAr = parseStringList(p.highlightsAr, 3);
+
   return {
-    id: p.id || `np-${crypto.randomUUID().slice(0, 8)}`,
-    slug: p.slug || 'novapicks-item',
-    nameEn: p.nameEn || 'NovaPicks Curated Product',
-    nameAr: p.nameAr || p.nameEn || 'منتج مختار من نوفا بيكس',
-    category: VALID_CATEGORIES.has(p.category as CategoryId)
-      ? (p.category as CategoryId)
-      : 'smart-home',
-    descriptionEn: p.descriptionEn || '',
-    descriptionAr: p.descriptionAr || '',
+    id:
+      typeof p.id === 'string' && p.id.trim()
+        ? p.id.trim()
+        : `np-${
+            typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+              ? crypto.randomUUID().slice(0, 8)
+              : Math.random().toString(36).slice(2, 10)
+          }`,
+    slug:
+      typeof p.slug === 'string' && p.slug.trim()
+        ? p.slug.trim()
+        : slugify(nameEn),
+    nameEn,
+    nameAr,
+    category,
+    descriptionEn: typeof p.descriptionEn === 'string' ? p.descriptionEn : '',
+    descriptionAr: typeof p.descriptionAr === 'string' ? p.descriptionAr : '',
     whyPickedEn: p.whyPickedEn || seedMatch?.whyPickedEn || p.descriptionEn || '',
     whyPickedAr: p.whyPickedAr || seedMatch?.whyPickedAr || p.descriptionAr || '',
-    prosEn:
-      Array.isArray(p.prosEn) && p.prosEn.length > 0
-        ? p.prosEn
-        : seedMatch?.prosEn || p.highlightsEn || [],
-    prosAr:
-      Array.isArray(p.prosAr) && p.prosAr.length > 0
-        ? p.prosAr
-        : seedMatch?.prosAr || p.highlightsAr || [],
-    consEn: Array.isArray(p.consEn) && p.consEn.length > 0 ? p.consEn : seedMatch?.consEn || [],
-    consAr: Array.isArray(p.consAr) && p.consAr.length > 0 ? p.consAr : seedMatch?.consAr || [],
+    prosEn: prosEn.length > 0 ? prosEn : seedMatch?.prosEn || highlightsEn,
+    prosAr: prosAr.length > 0 ? prosAr : seedMatch?.prosAr || highlightsAr,
+    consEn: consEn.length > 0 ? consEn : seedMatch?.consEn || [],
+    consAr: consAr.length > 0 ? consAr : seedMatch?.consAr || [],
     setupGuideEn:
       typeof p.setupGuideEn === 'string' ? p.setupGuideEn : seedMatch?.setupGuideEn || '',
     setupGuideAr:
       typeof p.setupGuideAr === 'string' ? p.setupGuideAr : seedMatch?.setupGuideAr || '',
-    highlightsEn: Array.isArray(p.highlightsEn) ? p.highlightsEn : [],
-    highlightsAr: Array.isArray(p.highlightsAr) ? p.highlightsAr : [],
-    priceUsd: best ? best.priceUsd : Number(p.priceUsd) || 49,
-    originalPriceUsd: p.originalPriceUsd,
-    rating: Number(p.rating) || 4.8,
-    reviewCount: Number(p.reviewCount) || 120,
-    storeName: best ? best.storeName : (p.storeName as StoreName) || 'Amazon',
-    affiliateUrl: best ? best.affiliateUrl : p.affiliateUrl || 'https://www.amazon.com',
+    highlightsEn: highlightsEn.length > 0 ? highlightsEn : prosEn.slice(0, 3),
+    highlightsAr: highlightsAr.length > 0 ? highlightsAr : prosAr.slice(0, 3),
+    priceUsd: best ? best.priceUsd : fallbackPrice,
+    originalPriceUsd:
+      Number.isFinite(Number(p.originalPriceUsd)) && Number(p.originalPriceUsd) > 0
+        ? Number(p.originalPriceUsd)
+        : undefined,
+    rating,
+    reviewCount,
+    storeName: best ? best.storeName : fallbackStore,
+    affiliateUrl: best ? best.affiliateUrl : fallbackUrl,
     storeOffers: offers,
     cheaperAlternativeUrl:
       p.cheaperAlternativeUrl !== undefined
@@ -184,44 +263,505 @@ function normalizeProduct(p: Partial<Product>): Product {
       p.expertUrl !== undefined
         ? sanitizeSafeUrl(p.expertUrl, false) || undefined
         : seedMatch?.expertUrl,
-    imageUrl: p.imageUrl || '',
-    videoUrl: p.videoUrl,
+    imageUrl: typeof p.imageUrl === 'string' ? p.imageUrl : '',
+    videoUrl: typeof p.videoUrl === 'string' ? p.videoUrl : undefined,
     illustrationKey: p.illustrationKey,
     isProductOfTheDay: Boolean(p.isProductOfTheDay),
     isWeeklyTrend: Boolean(p.isWeeklyTrend),
     isEditorsChoice: Boolean(p.isEditorsChoice),
-    createdAt: p.createdAt || new Date().toISOString(),
-    updatedAt: p.updatedAt || new Date().toISOString(),
+    createdAt: typeof p.createdAt === 'string' && p.createdAt ? p.createdAt : new Date().toISOString(),
+    updatedAt: typeof p.updatedAt === 'string' && p.updatedAt ? p.updatedAt : new Date().toISOString(),
   };
 }
 
-export function loadLocalCatalog(): Product[] {
-  try {
-    const initialized = localStorage.getItem(LS_INIT_KEY) === 'true';
-    const raw = localStorage.getItem(LS_PRODUCTS_KEY);
+let idbPromise: Promise<IDBDatabase> | null = null;
 
-    if (initialized) {
-      const parsed = raw ? (JSON.parse(raw) as Partial<Product>[]) : [];
-      if (!Array.isArray(parsed)) return [];
-      const normalized = parsed.map(normalizeProduct);
-      return normalized;
+function openCatalogDb(): Promise<IDBDatabase> {
+  if (typeof indexedDB === 'undefined') {
+    return Promise.reject(new Error('IndexedDB is unavailable in this browser.'));
+  }
+  if (idbPromise) return idbPromise;
+
+  idbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        idbPromise = null;
+        reject(new Error('IndexedDB open timed out.'));
+      }
+    }, 1500);
+
+    try {
+      const request = indexedDB.open(IDB_NAME, IDB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(IDB_STORE_NAME)) {
+          db.createObjectStore(IDB_STORE_NAME);
+        }
+      };
+      request.onsuccess = () => {
+        if (settled) {
+          request.result.close();
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        const db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          idbPromise = null;
+        };
+        resolve(db);
+      };
+      request.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        idbPromise = null;
+        reject(request.error || new Error('Failed to open IndexedDB.'));
+      };
+      request.onblocked = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        idbPromise = null;
+        reject(new Error('IndexedDB open blocked.'));
+      };
+    } catch (err) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        idbPromise = null;
+        reject(err instanceof Error ? err : new Error('Failed to initialize IndexedDB.'));
+      }
     }
+  });
 
-    localStorage.setItem(LS_INIT_KEY, 'true');
-    localStorage.setItem(LS_PRODUCTS_KEY, JSON.stringify(SEED_PRODUCTS));
-    return SEED_PRODUCTS;
+  return idbPromise;
+}
+
+async function readIdbCatalogRaw(): Promise<Partial<Product>[] | undefined> {
+  const db = await openCatalogDb();
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error('IndexedDB read timed out.'));
+      }
+    }, 20000);
+    try {
+      const tx = db.transaction(IDB_STORE_NAME, 'readonly');
+      const store = tx.objectStore(IDB_STORE_NAME);
+      const req = store.get(IDB_CATALOG_KEY);
+      req.onsuccess = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(Array.isArray(req.result) ? (req.result as Partial<Product>[]) : undefined);
+      };
+      req.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(req.error || new Error('Failed to read catalog from IndexedDB.'));
+      };
+    } catch (e) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error('IndexedDB read failed.'));
+      }
+    }
+  });
+}
+
+async function writeIdbCatalogRaw(products: Product[]): Promise<void> {
+  const db = await openCatalogDb();
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error('IndexedDB write timed out.'));
+      }
+    }, 20000);
+    try {
+      const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(IDB_STORE_NAME);
+      store.put(products, IDB_CATALOG_KEY);
+      tx.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      tx.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(tx.error || new Error('Failed to write catalog to IndexedDB.'));
+      };
+      tx.onabort = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(tx.error || new Error('IndexedDB transaction aborted.'));
+      };
+    } catch (e) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error('IndexedDB write failed.'));
+      }
+    }
+  });
+}
+
+export const PUBLIC_BACKUP_URL = '/novapicks-backup-2026-12-10.json';
+export const PREVIEW_ASSET_BACKUP_URL = '/assets/aistudio/json_e695e32a.txt';
+export const LS_CLEARED_KEY = 'novapicks_catalog_cleared';
+export const LS_REMOTE_SYNC_KEY = 'novapicks_remote_sync_version';
+const LS_DELETED_IDS_KEY = 'novapicks_deleted_seed_ids';
+
+interface RemoteCatalogPayload {
+  products: Product[];
+  exportedAt: string | null;
+  maxUpdatedMs: number;
+}
+
+function parseCatalogJsonText(rawText: string): unknown {
+  const trimmed = rawText.replace(/^\uFEFF/, '').trim();
+  if (!trimmed || trimmed.startsWith('<')) return null;
+  try {
+    return JSON.parse(trimmed);
   } catch {
-    return SEED_PRODUCTS;
+    let out = '';
+    let inStr = false;
+    let esc = false;
+    let prefix = '';
+    for (let i = 0; i < trimmed.length; i++) {
+      const ch = trimmed[i];
+      if (inStr) {
+        if (esc) {
+          out += ch;
+          esc = false;
+          continue;
+        }
+        if (ch === '\\') {
+          out += ch;
+          esc = true;
+          continue;
+        }
+        if (ch === '"') {
+          out += ch;
+          inStr = false;
+          prefix = '';
+          continue;
+        }
+        const code = ch.charCodeAt(0);
+        if (code === 10 || code === 13) {
+          if (!prefix.startsWith('data:')) {
+            out += ' ';
+          }
+          continue;
+        }
+        if (code < 32) {
+          out += ' ';
+          continue;
+        }
+        if (prefix.length < 8) prefix += ch;
+        out += ch;
+      } else {
+        if (ch === '"') {
+          inStr = true;
+          prefix = '';
+        }
+        out += ch;
+      }
+    }
+    return JSON.parse(out);
   }
 }
 
-export function saveLocalCatalog(products: Product[]): void {
+function getMaxUpdatedMs(items: Product[], exportedAt?: string | null): number {
+  let maxMs = exportedAt ? Date.parse(exportedAt) || 0 : 0;
+  for (const item of items) {
+    const t = Date.parse(item.updatedAt || item.createdAt || '');
+    if (Number.isFinite(t) && t > maxMs) {
+      maxMs = t;
+    }
+  }
+  return maxMs;
+}
+
+async function fetchPublicBackupPayload(
+  url: string = PUBLIC_BACKUP_URL
+): Promise<RemoteCatalogPayload | null> {
+  const candidates =
+    url === PUBLIC_BACKUP_URL ? [PUBLIC_BACKUP_URL, PREVIEW_ASSET_BACKUP_URL] : [url];
+
+  for (const candidateUrl of candidates) {
+    try {
+      const response = await fetch(candidateUrl);
+      if (!response.ok) continue;
+
+      const rawText = await response.text();
+      const data = parseCatalogJsonText(rawText) as
+        | { products?: unknown; exportedAt?: unknown }
+        | unknown[]
+        | null;
+      if (!data) continue;
+
+      const extracted = Array.isArray(data)
+        ? data
+        : data && typeof data === 'object' && Array.isArray(data.products)
+          ? data.products
+          : null;
+
+      if (!extracted || extracted.length === 0) continue;
+
+      const products: Product[] = [];
+      for (const item of extracted) {
+        if (!item || typeof item !== 'object') continue;
+        try {
+          products.push(normalizeProduct(item as Partial<Product>));
+        } catch {
+          // skip single malformed entry instead of aborting entire catalog
+        }
+      }
+      if (products.length === 0) continue;
+
+      const exportedAt =
+        !Array.isArray(data) &&
+        data &&
+        typeof data === 'object' &&
+        typeof data.exportedAt === 'string'
+          ? data.exportedAt
+          : null;
+
+      return {
+        products,
+        exportedAt,
+        maxUpdatedMs: getMaxUpdatedMs(products, exportedAt),
+      };
+    } catch {
+      continue;
+    }
+  }
+
+  return null;
+}
+
+export async function fetchPublicBackupCatalog(
+  url: string = PUBLIC_BACKUP_URL
+): Promise<Product[] | null> {
+  const payload = await fetchPublicBackupPayload(url);
+  return payload ? payload.products : null;
+}
+
+async function readCurrentStoredCatalog(): Promise<{
+  products: Product[] | null;
+  idbAvailable: boolean;
+  clearedByOwner: boolean;
+}> {
+  let idbRaw: Partial<Product>[] | undefined;
+  let idbAvailable = true;
+
   try {
-    localStorage.setItem(LS_INIT_KEY, 'true');
-    localStorage.setItem(LS_PRODUCTS_KEY, JSON.stringify(products));
+    idbRaw = await readIdbCatalogRaw();
+  } catch {
+    idbAvailable = false;
+  }
+
+  let lsRawString: string | null = null;
+  let lsInitialized = false;
+  let clearedByOwner = false;
+  try {
+    lsInitialized = localStorage.getItem(LS_INIT_KEY) === 'true';
+    lsRawString = localStorage.getItem(LS_PRODUCTS_KEY);
+    clearedByOwner = localStorage.getItem(LS_CLEARED_KEY) === 'true';
+  } catch {
+    // ignore
+  }
+
+  // Auto-Migration: transfer any existing localStorage products to IndexedDB, then free localStorage
+  if (lsRawString !== null) {
+    let lsProducts: Product[] = [];
+    try {
+      const parsed = JSON.parse(lsRawString) as Partial<Product>[];
+      if (Array.isArray(parsed)) {
+        lsProducts = parsed.map(normalizeProduct);
+      }
+    } catch {
+      lsProducts = [];
+    }
+
+    if (idbAvailable) {
+      if (idbRaw === undefined) {
+        await writeIdbCatalogRaw(lsProducts);
+        try {
+          localStorage.setItem(LS_INIT_KEY, 'true');
+          localStorage.removeItem(LS_PRODUCTS_KEY);
+        } catch {
+          // ignore
+        }
+        return { products: lsProducts, idbAvailable, clearedByOwner };
+      }
+
+      const idbProducts = idbRaw.map(normalizeProduct);
+      if (lsProducts.length > 0 && idbProducts.length === 0) {
+        await writeIdbCatalogRaw(lsProducts);
+        try {
+          localStorage.setItem(LS_INIT_KEY, 'true');
+          localStorage.removeItem(LS_PRODUCTS_KEY);
+        } catch {
+          // ignore
+        }
+        return { products: lsProducts, idbAvailable, clearedByOwner };
+      }
+
+      const seenIds = new Set(idbProducts.map((p) => p.id));
+      const missingFromIdb = lsProducts.filter((p) => !seenIds.has(p.id));
+      const merged = missingFromIdb.length > 0 ? [...idbProducts, ...missingFromIdb] : idbProducts;
+      if (missingFromIdb.length > 0) {
+        await writeIdbCatalogRaw(merged);
+      }
+      try {
+        localStorage.setItem(LS_INIT_KEY, 'true');
+        localStorage.removeItem(LS_PRODUCTS_KEY);
+      } catch {
+        // ignore
+      }
+      return { products: merged, idbAvailable, clearedByOwner };
+    }
+
+    return { products: lsProducts, idbAvailable, clearedByOwner };
+  }
+
+  if (idbAvailable && idbRaw !== undefined) {
+    if (idbRaw.length > 0) {
+      return { products: idbRaw.map(normalizeProduct), idbAvailable, clearedByOwner };
+    }
+    if (clearedByOwner) {
+      return { products: [], idbAvailable, clearedByOwner };
+    }
+  }
+
+  return { products: null, idbAvailable, clearedByOwner };
+}
+
+function readDeletedProductIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(LS_DELETED_IDS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function recordDeletedProductId(id: string): void {
+  try {
+    const set = readDeletedProductIds();
+    set.add(id);
+    localStorage.setItem(LS_DELETED_IDS_KEY, JSON.stringify([...set]));
+  } catch {
+    // ignore
+  }
+}
+
+function clearDeletedProductIds(): void {
+  try {
+    localStorage.removeItem(LS_DELETED_IDS_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function mergeCatalogWithMissingSeeds(
+  existing: Product[],
+  seedPool: Product[]
+): { merged: Product[]; addedCount: number } {
+  const existingIds = new Set(existing.map((p) => p.id));
+  const deletedIds = readDeletedProductIds();
+  const seenSeedIds = new Set<string>();
+  const missing: Product[] = [];
+
+  for (const seed of seedPool) {
+    if (!existingIds.has(seed.id) && !deletedIds.has(seed.id) && !seenSeedIds.has(seed.id)) {
+      seenSeedIds.add(seed.id);
+      missing.push(seed);
+    }
+  }
+
+  if (missing.length === 0) {
+    return { merged: existing, addedCount: 0 };
+  }
+
+  return {
+    merged: [...existing, ...missing],
+    addedCount: missing.length,
+  };
+}
+
+export async function loadLocalCatalog(): Promise<Product[]> {
+  const { products: stored, idbAvailable, clearedByOwner } = await readCurrentStoredCatalog();
+
+  if (clearedByOwner && stored !== null && stored.length === 0) {
+    return [];
+  }
+
+  const remote = await fetchPublicBackupPayload(PUBLIC_BACKUP_URL);
+  const seedPool: Product[] =
+    remote && remote.products.length > 0 ? remote.products : SEED_PRODUCTS;
+
+  // If IndexedDB already has products saved, NEVER overwrite or reset them:
+  // load all saved items and merge ONLY missing seed products by ID.
+  if (stored !== null && stored.length > 0) {
+    const { merged, addedCount } = mergeCatalogWithMissingSeeds(stored, seedPool);
+    if (addedCount > 0 && idbAvailable) {
+      try {
+        await saveLocalCatalog(merged);
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+    return merged;
+  }
+
+  const initialCatalog =
+    remote && remote.products.length > 0 ? remote.products : SEED_PRODUCTS;
+
+  if (idbAvailable) {
+    try {
+      await saveLocalCatalog(initialCatalog);
+    } catch (e) {
+      console.warn(e);
+    }
+  }
+  return initialCatalog;
+}
+
+export async function saveLocalCatalog(products: Product[]): Promise<void> {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      void navigator.storage.persist().catch(() => {});
+    }
+    await writeIdbCatalogRaw(products);
+    try {
+      localStorage.setItem(LS_INIT_KEY, 'true');
+      localStorage.removeItem(LS_PRODUCTS_KEY);
+      if (products.length > 0) {
+        localStorage.removeItem(LS_CLEARED_KEY);
+      }
+    } catch {
+      // ignore tiny flag write issues
+    }
   } catch (err) {
     throw new Error(
-      err instanceof Error ? err.message : 'Browser storage limit exceeded while saving catalog.'
+      err instanceof Error ? err.message : 'IndexedDB storage error while saving catalog.'
     );
   }
 }
@@ -259,8 +799,9 @@ export interface ProductSaveInput {
   isEditorsChoice: boolean;
 }
 
-export function createLocalProduct(input: ProductSaveInput): Product[] {
-  const current = loadLocalCatalog();
+export async function createLocalProduct(input: ProductSaveInput): Promise<Product[]> {
+  const { products: stored } = await readCurrentStoredCatalog();
+  const current = stored !== null ? stored : await loadLocalCatalog();
   const storeOffers = parseStoreOffers(input.storeOffers);
   if (!input.nameEn.trim() || !VALID_CATEGORIES.has(input.category) || storeOffers.length === 0) {
     throw new Error('Please provide a valid product name, category, and at least one store offer.');
@@ -337,12 +878,13 @@ export function createLocalProduct(input: ProductSaveInput): Product[] {
   };
 
   const next = [newProduct, ...baseProducts];
-  saveLocalCatalog(next);
+  await saveLocalCatalog(next);
   return next;
 }
 
-export function updateLocalProduct(id: string, input: Partial<ProductSaveInput>): Product[] {
-  const current = loadLocalCatalog();
+export async function updateLocalProduct(id: string, input: Partial<ProductSaveInput>): Promise<Product[]> {
+  const { products: stored } = await readCurrentStoredCatalog();
+  const current = stored !== null ? stored : await loadLocalCatalog();
   const idx = current.findIndex((p) => p.id === id);
   if (idx === -1) return current;
 
@@ -452,20 +994,35 @@ export function updateLocalProduct(id: string, input: Partial<ProductSaveInput>)
   };
 
   baseProducts[idx] = updated;
-  saveLocalCatalog(baseProducts);
+  await saveLocalCatalog(baseProducts);
   return baseProducts;
 }
 
-export function deleteLocalProduct(id: string): Product[] {
-  const current = loadLocalCatalog();
+export async function deleteLocalProduct(id: string): Promise<Product[]> {
+  const { products: stored } = await readCurrentStoredCatalog();
+  const current = stored !== null ? stored : await loadLocalCatalog();
   const next = current.filter((p) => p.id !== id);
-  saveLocalCatalog(next);
+  recordDeletedProductId(id);
+  await saveLocalCatalog(next);
   return next;
 }
 
-export function clearAllLocalProducts(): Product[] {
-  saveLocalCatalog([]);
+export async function clearAllLocalProducts(): Promise<Product[]> {
+  clearDeletedProductIds();
+  await saveLocalCatalog([]);
+  try {
+    localStorage.setItem(LS_CLEARED_KEY, 'true');
+  } catch {
+    // ignore
+  }
   return [];
+}
+
+export async function importLocalCatalogBackup(rawItems: Partial<Product>[]): Promise<Product[]> {
+  const normalized = rawItems.map(normalizeProduct);
+  clearDeletedProductIds();
+  await saveLocalCatalog(normalized);
+  return normalized;
 }
 
 /* ---------------- Settings ---------------- */
@@ -772,11 +1329,11 @@ export async function compressImageToDataUrl(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 
-  if (file.type === 'image/gif' || file.size <= 180 * 1024) {
+  if (file.type === 'image/gif') {
     return rawDataUrl;
   }
 
-  // Resize large photos cleanly in browser so localStorage never overflows
+  // Compress uploaded photos via HTML5 Canvas (max width 800px, quality 0.75 WebP/JPEG)
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const image = new Image();
@@ -785,8 +1342,8 @@ export async function compressImageToDataUrl(file: File): Promise<string> {
       image.src = rawDataUrl;
     });
 
-    const maxDim = 960;
-    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const MAX_WIDTH = 800;
+    const scale = img.width > MAX_WIDTH ? MAX_WIDTH / img.width : 1;
     const width = Math.max(1, Math.round(img.width * scale));
     const height = Math.max(1, Math.round(img.height * scale));
 
@@ -797,11 +1354,11 @@ export async function compressImageToDataUrl(file: File): Promise<string> {
     if (!ctx) return rawDataUrl;
     ctx.drawImage(img, 0, 0, width, height);
 
-    const compressed = canvas.toDataURL('image/webp', 0.82);
+    const compressed = canvas.toDataURL('image/webp', 0.75);
     if (compressed.startsWith('data:image/webp')) {
       return compressed;
     }
-    return canvas.toDataURL('image/jpeg', 0.82);
+    return canvas.toDataURL('image/jpeg', 0.75);
   } catch {
     return rawDataUrl;
   }
