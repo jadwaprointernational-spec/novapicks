@@ -18,6 +18,7 @@ import {
   Inbox,
   Info,
   KeyRound,
+  Link2,
   Loader2,
   Lock,
   LogOut,
@@ -264,6 +265,10 @@ export const COPY: Record<
     shareWhatsapp: string;
     copyLink: string;
     allCategories: string;
+    showAllProducts: string;
+    selectCategoryPrompt: string;
+    copyDirectLink: string;
+    directLinkCopied: string;
     wishlistFilter: string;
     searchPlaceholder: string;
     sortFeatured: string;
@@ -402,6 +407,11 @@ export const COPY: Record<
     shareWhatsapp: 'Share on WhatsApp',
     copyLink: 'Copy Product Link',
     allCategories: 'All Picks',
+    showAllProducts: 'Show All Products',
+    selectCategoryPrompt:
+      'Select a category above to browse filtered picks, or click "Show All Products" to view the entire catalog.',
+    copyDirectLink: 'Copy Direct Product Link',
+    directLinkCopied: 'Direct Link Copied!',
     wishlistFilter: 'Wishlist',
     searchPlaceholder: 'Search smart home, kitchen, travel gear, smartphones, pets or store...',
     sortFeatured: 'Featured First',
@@ -550,6 +560,11 @@ export const COPY: Record<
     shareWhatsapp: 'مشاركة عبر واتساب',
     copyLink: 'نسخ رابط المنتج',
     allCategories: 'كل الترشيحات',
+    showAllProducts: 'عرض جميع المنتجات',
+    selectCategoryPrompt:
+      'اختر قسماً من الأعلى لتصفح المنتجات، أو اضغط «عرض جميع المنتجات» لإظهار الكتالوج بالكامل.',
+    copyDirectLink: 'نسخ رابط المنتج المباشر',
+    directLinkCopied: 'تم نسخ الرابط المباشر!',
     wishlistFilter: 'المفضلة',
     searchPlaceholder: 'ابحث في المنزل الذكي، المطبخ، السفر، الهواتف، الحيوانات أو المتجر...',
     sortFeatured: 'الأكثر تميزاً',
@@ -1230,6 +1245,44 @@ export function getSortedStoreOffers(product: Product): StoreOffer[] {
 
 export function getBestStoreOffer(product: Product): StoreOffer {
   return getSortedStoreOffers(product)[0];
+}
+
+export function getDirectProductUrl(product: Product, siteUrl?: string): string {
+  const base =
+    siteUrl && siteUrl.trim()
+      ? siteUrl.trim().replace(/\/+$/, '')
+      : typeof window !== 'undefined'
+        ? window.location.origin
+        : 'https://novapicks.pages.dev';
+  return `${base}/?product=${encodeURIComponent(product.id)}`;
+}
+
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // fallback below
+    }
+  }
+  if (typeof document !== 'undefined') {
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 export function buildSitemapXml(baseUrl: string, products: Product[]): string {
@@ -3209,10 +3262,7 @@ export function ShareMenu({ product, lang, compact = false }: ShareMenuProps) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [open]);
 
-  const shareUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/?product=${encodeURIComponent(product.slug)}`
-      : `/?product=${encodeURIComponent(product.slug)}`;
+  const shareUrl = getDirectProductUrl(product);
 
   const title = lang === 'ar' ? product.nameAr : product.nameEn;
   const mediaUrl =
@@ -3229,11 +3279,11 @@ export function ShareMenu({ product, lang, compact = false }: ShareMenuProps) {
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(`${title} — ${shareUrl}`)}`;
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(shareUrl);
+    const ok = await copyTextToClipboard(shareUrl);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
-    } catch {
+    } else {
       setCopied(false);
     }
   };
@@ -3426,6 +3476,7 @@ interface HeroSpotlightProps {
   wishlistIds: string[];
   onToggleWishlist: (id: string) => void;
   onOpenProductDetail: (product: Product) => void;
+  siteUrl?: string;
 }
 
 export function HeroSpotlight({
@@ -3436,15 +3487,28 @@ export function HeroSpotlight({
   wishlistIds,
   onToggleWishlist,
   onOpenProductDetail,
+  siteUrl,
 }: HeroSpotlightProps) {
   const t = COPY[lang];
   const [showVideo, setShowVideo] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [copiedDirectLink, setCopiedDirectLink] = useState(false);
 
   useEffect(() => {
     setShowVideo(false);
     setImgError(false);
+    setCopiedDirectLink(false);
   }, [productOfDay?.id]);
+
+  const handleCopyDirectLink = async () => {
+    if (!productOfDay) return;
+    const url = getDirectProductUrl(productOfDay, siteUrl);
+    const copied = await copyTextToClipboard(url);
+    if (copied) {
+      setCopiedDirectLink(true);
+      window.setTimeout(() => setCopiedDirectLink(false), 2200);
+    }
+  };
 
   const sortedOffers = productOfDay ? getSortedStoreOffers(productOfDay) : [];
   const bestOffer = sortedOffers[0];
@@ -3781,6 +3845,28 @@ export function HeroSpotlight({
 
                   <ShareMenu product={productOfDay} lang={lang} />
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleCopyDirectLink()}
+                  className={`mt-2.5 w-full h-9 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                    copiedDirectLink
+                      ? 'bg-[#10B981]/15 border-[#10B981]/60 text-[#10B981]'
+                      : 'bg-[#070E22]/75 hover:bg-[#070E22] border-[#D4AF37]/30 hover:border-[#FACC15]/70 text-[#E5C158]'
+                  }`}
+                >
+                  {copiedDirectLink ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.directLinkCopied}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Link2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.copyDirectLink}</span>
+                    </>
+                  )}
+                </button>
               </div>
             </div>
           </div>
@@ -3860,6 +3946,7 @@ interface ProductCardProps {
   onToggleWishlist: (id: string) => void;
   onOpenDetail: (product: Product) => void;
   highlighted?: boolean;
+  siteUrl?: string;
 }
 
 export function ProductCard({
@@ -3870,10 +3957,20 @@ export function ProductCard({
   onToggleWishlist,
   onOpenDetail,
   highlighted = false,
+  siteUrl,
 }: ProductCardProps) {
   const t = COPY[lang];
   const [showVideo, setShowVideo] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [copiedDirectLink, setCopiedDirectLink] = useState(false);
+
+  const handleCopyDirectLink = async () => {
+    const ok = await copyTextToClipboard(getDirectProductUrl(product, siteUrl));
+    if (ok) {
+      setCopiedDirectLink(true);
+      setTimeout(() => setCopiedDirectLink(false), 2000);
+    }
+  };
 
   const title = lang === 'ar' ? product.nameAr : product.nameEn;
   const description = lang === 'ar' ? product.descriptionAr : product.descriptionEn;
@@ -4124,6 +4221,28 @@ export function ProductCard({
             <ShareMenu product={product} lang={lang} compact />
           </div>
 
+          <button
+            type="button"
+            onClick={handleCopyDirectLink}
+            className={`mt-2 w-full h-9 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+              copiedDirectLink
+                ? 'bg-[#10B981]/15 border-[#10B981]/60 text-[#10B981]'
+                : 'bg-[#070E22] hover:bg-[#070E22]/80 border-[#D4AF37]/30 hover:border-[#FACC15]/70 text-[#E5C158]'
+            }`}
+          >
+            {copiedDirectLink ? (
+              <>
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.directLinkCopied}</span>
+              </>
+            ) : (
+              <>
+                <Link2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.copyDirectLink}</span>
+              </>
+            )}
+          </button>
+
           {(product.cheaperAlternativeUrl || product.premiumVersionUrl) && (
             <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
               {product.cheaperAlternativeUrl && (
@@ -4163,6 +4282,7 @@ interface ProductDetailModalProps {
   currency: Currency;
   isWishlisted: boolean;
   onToggleWishlist: (id: string) => void;
+  siteUrl?: string;
 }
 
 export function ProductDetailModal({
@@ -4172,16 +4292,27 @@ export function ProductDetailModal({
   currency,
   isWishlisted,
   onToggleWishlist,
+  siteUrl,
 }: ProductDetailModalProps) {
   const [showVideo, setShowVideo] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [copiedDirectLink, setCopiedDirectLink] = useState(false);
 
   useEffect(() => {
     setShowVideo(false);
     setImgError(false);
+    setCopiedDirectLink(false);
   }, [product?.id]);
 
   if (!product) return null;
+
+  const handleCopyDirectLink = async () => {
+    const ok = await copyTextToClipboard(getDirectProductUrl(product, siteUrl));
+    if (ok) {
+      setCopiedDirectLink(true);
+      setTimeout(() => setCopiedDirectLink(false), 2000);
+    }
+  };
 
   const t = COPY[lang];
   const title = lang === 'ar' ? product.nameAr : product.nameEn;
@@ -4382,7 +4513,7 @@ export function ProductDetailModal({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <a
                     href={bestOffer.affiliateUrl}
                     target="_blank"
@@ -4394,6 +4525,27 @@ export function ProductDetailModal({
                     </span>
                     <ArrowUpRight className="w-4 h-4" />
                   </a>
+                  <button
+                    type="button"
+                    onClick={handleCopyDirectLink}
+                    className={`h-11 px-4 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      copiedDirectLink
+                        ? 'bg-[#10B981]/15 border-[#10B981]/60 text-[#10B981]'
+                        : 'bg-[#070E22] hover:bg-[#070E22]/80 border-[#D4AF37]/35 hover:border-[#FACC15] text-[#E5C158]'
+                    }`}
+                  >
+                    {copiedDirectLink ? (
+                      <>
+                        <Check className="w-4 h-4 shrink-0" />
+                        <span>{t.directLinkCopied}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="w-4 h-4 shrink-0" />
+                        <span>{t.copyDirectLink}</span>
+                      </>
+                    )}
+                  </button>
                   <ShareMenu product={product} lang={lang} />
                 </div>
               </div>
@@ -4571,17 +4723,40 @@ export function ProductDetailModal({
                 </span>
               </div>
             </div>
-            <a
-              href={bestOffer.affiliateUrl}
-              target="_blank"
-              rel="noopener noreferrer sponsored"
-              className="h-11 px-6 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] text-white text-sm font-bold rounded-lg transition-colors whitespace-nowrap"
-            >
-              <span>
-                {t.checkPriceCta} {bestOffer.storeName}
-              </span>
-              <ArrowUpRight className="w-4 h-4" />
-            </a>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleCopyDirectLink}
+                className={`h-11 px-4 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  copiedDirectLink
+                    ? 'bg-[#10B981]/15 border-[#10B981]/60 text-[#10B981]'
+                    : 'bg-[#0F1938] hover:bg-[#0F1938]/80 border-[#D4AF37]/35 hover:border-[#FACC15] text-[#E5C158]'
+                }`}
+              >
+                {copiedDirectLink ? (
+                  <>
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>{t.directLinkCopied}</span>
+                  </>
+                ) : (
+                  <>
+                    <Link2 className="w-4 h-4 shrink-0" />
+                    <span>{t.copyDirectLink}</span>
+                  </>
+                )}
+              </button>
+              <a
+                href={bestOffer.affiliateUrl}
+                target="_blank"
+                rel="noopener noreferrer sponsored"
+                className="h-11 px-6 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] text-white text-sm font-bold rounded-lg transition-colors whitespace-nowrap"
+              >
+                <span>
+                  {t.checkPriceCta} {bestOffer.storeName}
+                </span>
+                <ArrowUpRight className="w-4 h-4" />
+              </a>
+            </div>
           </div>
         </div>
       </div>
@@ -7584,6 +7759,7 @@ export default function App() {
   const [loading] = useState(false);
 
   const [activeCategory, setActiveCategory] = useState<CategoryId | 'all'>('all');
+  const [showAllProducts, setShowAllProducts] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortMode>('featured');
   const [wishlistOnly, setWishlistOnly] = useState(false);
@@ -7598,9 +7774,20 @@ export default function App() {
   });
 
   const [highlightedSlug, setHighlightedSlug] = useState<string | null>(null);
+  const [copiedDirectCardKey, setCopiedDirectCardKey] = useState<string | null>(null);
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
   const [legalModal, setLegalModal] = useState<LegalTopic>(null);
   const [adminOpen, setAdminOpen] = useState(false);
+
+  const handleCopyCardDirectLink = async (product: Product, key: string) => {
+    const ok = await copyTextToClipboard(getDirectProductUrl(product, settings.siteUrl));
+    if (ok) {
+      setCopiedDirectCardKey(key);
+      setTimeout(() => {
+        setCopiedDirectCardKey((prev) => (prev === key ? null : prev));
+      }, 2000);
+    }
+  };
 
   const t = COPY[lang];
 
@@ -7761,9 +7948,9 @@ export default function App() {
     if (typeof window !== 'undefined') {
       try {
         const url = new URL(window.location.href);
-        url.searchParams.set('product', product.slug);
-        handledDeepLinkRef.current = product.slug;
-        window.history.pushState({ productSlug: product.slug }, '', url.toString());
+        url.searchParams.set('product', product.id);
+        handledDeepLinkRef.current = product.id;
+        window.history.pushState({ productId: product.id }, '', url.toString());
       } catch {
         // ignore URL update failures
       }
@@ -7960,6 +8147,7 @@ export default function App() {
         onChangeCurrency={setCurrency}
         onSelectCategory={(cat) => {
           setWishlistOnly(false);
+          setShowAllProducts(false);
           setActiveCategory(cat);
         }}
       />
@@ -7998,6 +8186,7 @@ export default function App() {
                     aria-selected={activeCategory === 'all' && !wishlistOnly}
                     onClick={() => {
                       setWishlistOnly(false);
+                      setShowAllProducts(false);
                       setActiveCategory('all');
                     }}
                     className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -8018,6 +8207,7 @@ export default function App() {
                         aria-selected={active}
                         onClick={() => {
                           setWishlistOnly(false);
+                          setShowAllProducts(false);
                           setActiveCategory(cat.id);
                         }}
                         className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -8146,6 +8336,28 @@ export default function App() {
                               {t.viewDetails}
                             </button>
                           </div>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyCardDirectLink(item, `tn-${item.id}`)}
+                            className={`w-full h-8 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                              copiedDirectCardKey === `tn-${item.id}`
+                                ? 'bg-[#10B981]/15 border-[#10B981]/60 text-[#10B981]'
+                                : 'bg-[#0F1938]/80 hover:bg-[#0F1938] border-[#D4AF37]/30 hover:border-[#FACC15]/70 text-[#E5C158]'
+                            }`}
+                          >
+                            {copiedDirectCardKey === `tn-${item.id}` ? (
+                              <>
+                                <Check className="w-3 h-3 shrink-0" />
+                                <span>{t.directLinkCopied}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Link2 className="w-3 h-3 shrink-0" />
+                                <span>{t.copyDirectLink}</span>
+                              </>
+                            )}
+                          </button>
                         </div>
                       </div>
                     </article>
@@ -8165,6 +8377,7 @@ export default function App() {
           wishlistIds={wishlistIds}
           onToggleWishlist={toggleWishlist}
           onOpenProductDetail={openProductDetail}
+          siteUrl={settings.siteUrl}
         />
 
         {/* Section 1.5: Standalone 🔥 Trending & Top Picks (Outside Categories) */}
@@ -8311,6 +8524,28 @@ export default function App() {
                               {lang === 'ar' ? 'المراجعة' : 'Review'}
                             </button>
                           </div>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyCardDirectLink(item, `tp-${item.id}`)}
+                            className={`w-full h-8 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                              copiedDirectCardKey === `tp-${item.id}`
+                                ? 'bg-[#10B981]/15 border-[#10B981]/60 text-[#10B981]'
+                                : 'bg-[#0F1938]/80 hover:bg-[#0F1938] border-[#D4AF37]/30 hover:border-[#FACC15]/70 text-[#E5C158]'
+                            }`}
+                          >
+                            {copiedDirectCardKey === `tp-${item.id}` ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 shrink-0" />
+                                <span>{t.directLinkCopied}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Link2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>{t.copyDirectLink}</span>
+                              </>
+                            )}
+                          </button>
                         </div>
                       </div>
                     </article>
@@ -8368,24 +8603,25 @@ export default function App() {
               </div>
             </div>
 
-            {/* Interactive Category Filter Cards (All, Smart Home, Kitchen, Travel, Smartphones, Gardening, Pets + Wishlist) */}
+            {/* Interactive Category Filter Cards (Show All Products, Smart Home, Kitchen, Travel, Smartphones, Pets + Wishlist) */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => {
                   setWishlistOnly(false);
                   setActiveCategory('all');
+                  setShowAllProducts(true);
                 }}
                 className={`p-2.5 sm:p-3 rounded-xl border text-start transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                  activeCategory === 'all' && !wishlistOnly
+                  activeCategory === 'all' && showAllProducts && !wishlistOnly
                     ? 'bg-[#FACC15] border-[#FACC15] text-[#070E22] shadow-md shadow-amber-500/15'
                     : 'bg-[#070E22] border-[#D4AF37]/25 text-slate-100 hover:border-[#FACC15]/70'
                 }`}
               >
-                <span className="text-xs sm:text-sm font-bold truncate">{t.allFilterShort}</span>
+                <span className="text-xs sm:text-sm font-bold truncate">{t.showAllProducts}</span>
                 <span
                   className={`px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums shrink-0 ${
-                    activeCategory === 'all' && !wishlistOnly
+                    activeCategory === 'all' && showAllProducts && !wishlistOnly
                       ? 'bg-[#070E22] text-[#FACC15]'
                       : 'bg-[#0F1938] text-[#E5C158]'
                   }`}
@@ -8403,6 +8639,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setWishlistOnly(false);
+                      setShowAllProducts(false);
                       setActiveCategory(cat.id);
                     }}
                     className={`p-2.5 sm:p-3 rounded-xl border text-start transition-all cursor-pointer flex items-center justify-between gap-2 ${
@@ -8457,86 +8694,123 @@ export default function App() {
             </div>
           </div>
 
-          {/* Results Count Header */}
-          <div className="flex items-center justify-between mb-5">
-            <h2 className="font-display text-xl sm:text-2xl font-bold text-[#E5C158]">
-              {wishlistOnly
-                ? `${t.wishlistFilter}`
-                : activeCategory === 'all'
-                  ? t.allCategories
-                  : lang === 'ar'
-                    ? CATEGORIES.find((c) => c.id === activeCategory)?.labelAr
-                    : CATEGORIES.find((c) => c.id === activeCategory)?.labelEn}
-            </h2>
-            <span className="text-xs sm:text-sm text-slate-300 font-medium tabular-nums">
-              {filteredProducts.length} {t.resultsCount}
-            </span>
-          </div>
+          {(() => {
+            const shouldShowCatalogGrid =
+              activeCategory !== 'all' ||
+              wishlistOnly ||
+              searchQuery.trim().length > 0 ||
+              showAllProducts;
 
-          {/* Product Grid */}
-          {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
-              {[0, 1, 2].map((i) => (
-                <div
-                  key={i}
-                  className="bg-[#0F1938]/80 rounded-2xl border border-[#D4AF37]/20 h-96 animate-pulse"
-                />
-              ))}
-            </div>
-          ) : products.length === 0 ? (
-            <div className="bg-[#0F1938]/90 rounded-2xl border border-[#D4AF37]/25 p-12 text-center">
-              <h3 className="font-display text-lg font-bold text-[#E5C158]">
-                {lang === 'ar'
-                  ? 'المتجر جاهز لإضافة منتجاتك الحقيقية'
-                  : 'Your store catalog is ready for your products'}
-              </h3>
-              <p className="mt-2 text-sm text-white/90">
-                {lang === 'ar'
-                  ? 'تم مسح المنتجات التجريبية. افتح لوحة تحكم المالك لإضافة أول منتج مع مقارنة أسعاره العالمية.'
-                  : 'All demo products have been cleared. Open the Owner Console to publish your first real pick with multi-store pricing.'}
-              </p>
-              <button
-                type="button"
-                onClick={() => setAdminOpen(true)}
-                className="mt-5 h-10 px-5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg cursor-pointer transition-colors"
-              >
-                {lang === 'ar' ? 'فتح لوحة التحكم لإضافة منتج' : 'Open Owner Console'}
-              </button>
-            </div>
-          ) : filteredProducts.length === 0 ? (
-            <div className="bg-[#0F1938]/90 rounded-2xl border border-[#D4AF37]/25 p-12 text-center">
-              <h3 className="font-display text-lg font-bold text-[#E5C158]">
-                {t.noResultsTitle}
-              </h3>
-              <p className="mt-2 text-sm text-white/90">{t.noResultsDesc}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setWishlistOnly(false);
-                  setActiveCategory('all');
-                  setSearchQuery('');
-                }}
-                className="mt-5 h-10 px-5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg cursor-pointer"
-              >
-                {t.clearFilters}
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
-              {filteredProducts.map((product) => (
-                <ProductCard
-                  key={product.id}
-                  product={product}
-                  lang={lang}
-                  currency={currency}
-                  isWishlisted={wishlistIds.includes(product.id)}
-                  onToggleWishlist={toggleWishlist}
-                  onOpenDetail={openProductDetail}
-                  highlighted={highlightedSlug === product.slug}
-                />
-              ))}
-            </div>
-          )}
+            if (!shouldShowCatalogGrid && !loading && products.length > 0) {
+              return (
+                <div className="bg-[#0F1938]/85 rounded-2xl border border-[#D4AF37]/25 p-8 sm:p-10 text-center space-y-4">
+                  <p className="text-sm sm:text-base text-slate-200 max-w-2xl mx-auto leading-relaxed">
+                    {t.selectCategoryPrompt}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWishlistOnly(false);
+                      setActiveCategory('all');
+                      setShowAllProducts(true);
+                    }}
+                    className="h-11 px-6 inline-flex items-center justify-center gap-2 bg-[#FACC15] hover:bg-[#E5C158] text-[#070E22] text-sm font-bold rounded-xl transition-colors cursor-pointer shadow-md"
+                  >
+                    <span>
+                      {t.showAllProducts} ({products.length})
+                    </span>
+                  </button>
+                </div>
+              );
+            }
+
+            return (
+              <>
+                {/* Results Count Header */}
+                <div className="flex items-center justify-between mb-5">
+                  <h2 className="font-display text-xl sm:text-2xl font-bold text-[#E5C158]">
+                    {wishlistOnly
+                      ? `${t.wishlistFilter}`
+                      : activeCategory === 'all'
+                        ? t.allCategories
+                        : lang === 'ar'
+                          ? CATEGORIES.find((c) => c.id === activeCategory)?.labelAr
+                          : CATEGORIES.find((c) => c.id === activeCategory)?.labelEn}
+                  </h2>
+                  <span className="text-xs sm:text-sm text-slate-300 font-medium tabular-nums">
+                    {filteredProducts.length} {t.resultsCount}
+                  </span>
+                </div>
+
+                {/* Product Grid */}
+                {loading ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
+                    {[0, 1, 2].map((i) => (
+                      <div
+                        key={i}
+                        className="bg-[#0F1938]/80 rounded-2xl border border-[#D4AF37]/20 h-96 animate-pulse"
+                      />
+                    ))}
+                  </div>
+                ) : products.length === 0 ? (
+                  <div className="bg-[#0F1938]/90 rounded-2xl border border-[#D4AF37]/25 p-12 text-center">
+                    <h3 className="font-display text-lg font-bold text-[#E5C158]">
+                      {lang === 'ar'
+                        ? 'المتجر جاهز لإضافة منتجاتك الحقيقية'
+                        : 'Your store catalog is ready for your products'}
+                    </h3>
+                    <p className="mt-2 text-sm text-white/90">
+                      {lang === 'ar'
+                        ? 'تم مسح المنتجات التجريبية. افتح لوحة تحكم المالك لإضافة أول منتج مع مقارنة أسعاره العالمية.'
+                        : 'All demo products have been cleared. Open the Owner Console to publish your first real pick with multi-store pricing.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setAdminOpen(true)}
+                      className="mt-5 h-10 px-5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg cursor-pointer transition-colors"
+                    >
+                      {lang === 'ar' ? 'فتح لوحة التحكم لإضافة منتج' : 'Open Owner Console'}
+                    </button>
+                  </div>
+                ) : filteredProducts.length === 0 ? (
+                  <div className="bg-[#0F1938]/90 rounded-2xl border border-[#D4AF37]/25 p-12 text-center">
+                    <h3 className="font-display text-lg font-bold text-[#E5C158]">
+                      {t.noResultsTitle}
+                    </h3>
+                    <p className="mt-2 text-sm text-white/90">{t.noResultsDesc}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWishlistOnly(false);
+                        setActiveCategory('all');
+                        setShowAllProducts(false);
+                        setSearchQuery('');
+                      }}
+                      className="mt-5 h-10 px-5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg cursor-pointer"
+                    >
+                      {t.clearFilters}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
+                    {filteredProducts.map((product) => (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        lang={lang}
+                        currency={currency}
+                        isWishlisted={wishlistIds.includes(product.id)}
+                        onToggleWishlist={toggleWishlist}
+                        onOpenDetail={openProductDetail}
+                        highlighted={highlightedSlug === product.slug}
+                        siteUrl={settings.siteUrl}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </section>
 
         {/* Section 3: Deal Concierge & Free Visitor Registration */}
@@ -8665,6 +8939,7 @@ export default function App() {
         currency={currency}
         isWishlisted={detailProduct ? wishlistIds.includes(detailProduct.id) : false}
         onToggleWishlist={toggleWishlist}
+        siteUrl={settings.siteUrl}
       />
 
       {/* Footer Legal Pages Modal (About Us / Privacy Policy / Affiliate Disclosure) */}
