@@ -186,11 +186,13 @@ function normalizeProduct(p: Partial<Product>): Product {
       ? Number(parsedRating.toFixed(1))
       : 4.8;
 
-  const parsedReviewCount = Number(p.reviewCount ?? rawAny.reviewsCount);
+  const rawReview = p.reviewCount ?? rawAny.reviewsCount;
+  const parsedReviewCount =
+    rawReview !== undefined && rawReview !== null && rawReview !== '' ? Number(rawReview) : 0;
   const reviewCount =
     Number.isFinite(parsedReviewCount) && parsedReviewCount > 0
       ? Math.round(parsedReviewCount)
-      : 120;
+      : 0;
 
   const prosEn = parseStringList(p.prosEn, 6);
   const prosAr = parseStringList(p.prosAr, 6);
@@ -269,6 +271,12 @@ function normalizeProduct(p: Partial<Product>): Product {
     isProductOfTheDay: Boolean(p.isProductOfTheDay),
     isWeeklyTrend: Boolean(p.isWeeklyTrend),
     isEditorsChoice: Boolean(p.isEditorsChoice),
+    isTodaysPick: Boolean(p.isTodaysPick),
+    searchKeywords: typeof p.searchKeywords === 'string' ? p.searchKeywords.trim() : '',
+    lastPriceChecked:
+      typeof p.lastPriceChecked === 'string' && p.lastPriceChecked.trim()
+        ? p.lastPriceChecked.trim()
+        : 'Dec 16, 2026',
     createdAt: typeof p.createdAt === 'string' && p.createdAt ? p.createdAt : new Date().toISOString(),
     updatedAt: typeof p.updatedAt === 'string' && p.updatedAt ? p.updatedAt : new Date().toISOString(),
   };
@@ -797,6 +805,23 @@ export interface ProductSaveInput {
   isProductOfTheDay: boolean;
   isWeeklyTrend: boolean;
   isEditorsChoice: boolean;
+  isTodaysPick?: boolean;
+  searchKeywords?: string;
+  lastPriceChecked?: string;
+}
+
+function enforceMaxTodaysPicks(list: Product[], newlyPinnedId?: string): Product[] {
+  const pinnedIds = list.filter((p) => p.isTodaysPick).map((p) => p.id);
+  if (pinnedIds.length <= 3) return list;
+  const keepSet = new Set<string>();
+  if (newlyPinnedId && pinnedIds.includes(newlyPinnedId)) {
+    keepSet.add(newlyPinnedId);
+  }
+  for (const pid of pinnedIds) {
+    if (keepSet.size >= 3) break;
+    keepSet.add(pid);
+  }
+  return list.map((p) => (p.isTodaysPick && !keepSet.has(p.id) ? { ...p, isTodaysPick: false } : p));
 }
 
 export async function createLocalProduct(input: ProductSaveInput): Promise<Product[]> {
@@ -810,6 +835,7 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
   const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
   const now = new Date().toISOString();
   const isProductOfTheDay = Boolean(input.isProductOfTheDay);
+  const isTodaysPick = Boolean(input.isTodaysPick);
 
   const baseProducts = isProductOfTheDay
     ? current.map((p) => ({ ...p, isProductOfTheDay: false }))
@@ -825,7 +851,8 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
   const descriptionAr = input.descriptionAr.trim();
   const originalPriceUsd = input.originalPriceUsd ? Number(input.originalPriceUsd) : undefined;
   const rating = Math.min(5, Math.max(1, Number(input.rating) || 4.8));
-  const reviewCount = Math.max(1, Math.round(Number(input.reviewCount) || 120));
+  const rawCount = Number(input.reviewCount);
+  const reviewCount = Number.isFinite(rawCount) && rawCount > 0 ? Math.round(rawCount) : 0;
 
   const newProduct: Product = {
     id: `np-${crypto.randomUUID().slice(0, 8)}`,
@@ -838,11 +865,11 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
     whyPickedEn:
       input.whyPickedEn.trim() ||
       descriptionEn ||
-      'Selected for top build quality and lowest verified global pricing.',
+      'Selected for top build quality and everyday practical value.',
     whyPickedAr:
       input.whyPickedAr.trim() ||
       descriptionAr ||
-      'تم اختياره لأعلى جودة تصنيع وأفضل سعر عالمي موثوق.',
+      'تم اختياره لأعلى جودة تصنيع وقيمة عملية يومية.',
     prosEn: prosEn.length > 0 ? prosEn : highlightsEn.length > 0 ? highlightsEn : ['Verified global value'],
     prosAr: prosAr.length > 0 ? prosAr : highlightsAr.length > 0 ? highlightsAr : ['قيمة وجودة موثوقة عالمياً'],
     consEn,
@@ -873,11 +900,18 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
     isProductOfTheDay,
     isWeeklyTrend: Boolean(input.isWeeklyTrend),
     isEditorsChoice: Boolean(input.isEditorsChoice),
+    isTodaysPick,
+    searchKeywords: typeof input.searchKeywords === 'string' ? input.searchKeywords.trim() : '',
+    lastPriceChecked:
+      typeof input.lastPriceChecked === 'string' && input.lastPriceChecked.trim()
+        ? input.lastPriceChecked.trim()
+        : 'Dec 16, 2026',
     createdAt: now,
     updatedAt: now,
   };
 
-  const next = [newProduct, ...baseProducts];
+  const nextRaw = [newProduct, ...baseProducts];
+  const next = isTodaysPick ? enforceMaxTodaysPicks(nextRaw, newProduct.id) : nextRaw;
   await saveLocalCatalog(next);
   return next;
 }
@@ -898,6 +932,8 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
   const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
   const isProductOfTheDay =
     input.isProductOfTheDay !== undefined ? Boolean(input.isProductOfTheDay) : existing.isProductOfTheDay;
+  const isTodaysPick =
+    input.isTodaysPick !== undefined ? Boolean(input.isTodaysPick) : Boolean(existing.isTodaysPick);
 
   const baseProducts = isProductOfTheDay
     ? current.map((p) => (p.id === id ? p : { ...p, isProductOfTheDay: false }))
@@ -911,6 +947,13 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
         ? Number(input.originalPriceUsd)
         : undefined
       : existing.originalPriceUsd;
+
+  const parsedReviewCount =
+    input.reviewCount !== undefined ? Number(input.reviewCount) : existing.reviewCount;
+  const reviewCount =
+    Number.isFinite(parsedReviewCount) && parsedReviewCount > 0
+      ? Math.round(parsedReviewCount)
+      : 0;
 
   const updated: Product = {
     ...existing,
@@ -948,10 +991,7 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
       input.rating !== undefined
         ? Number(Math.min(5, Math.max(1, Number(input.rating))).toFixed(1))
         : existing.rating,
-    reviewCount:
-      input.reviewCount !== undefined
-        ? Math.max(1, Math.round(Number(input.reviewCount)))
-        : existing.reviewCount,
+    reviewCount,
     storeName: bestOffer.storeName,
     affiliateUrl: bestOffer.affiliateUrl,
     storeOffers,
@@ -990,12 +1030,22 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
       input.isWeeklyTrend !== undefined ? Boolean(input.isWeeklyTrend) : existing.isWeeklyTrend,
     isEditorsChoice:
       input.isEditorsChoice !== undefined ? Boolean(input.isEditorsChoice) : existing.isEditorsChoice,
+    isTodaysPick,
+    searchKeywords:
+      input.searchKeywords !== undefined
+        ? input.searchKeywords.trim()
+        : existing.searchKeywords || '',
+    lastPriceChecked:
+      input.lastPriceChecked !== undefined
+        ? input.lastPriceChecked.trim() || 'Dec 16, 2026'
+        : existing.lastPriceChecked || 'Dec 16, 2026',
     updatedAt: new Date().toISOString(),
   };
 
   baseProducts[idx] = updated;
-  await saveLocalCatalog(baseProducts);
-  return baseProducts;
+  const finalProducts = isTodaysPick ? enforceMaxTodaysPicks(baseProducts, id) : baseProducts;
+  await saveLocalCatalog(finalProducts);
+  return finalProducts;
 }
 
 export async function deleteLocalProduct(id: string): Promise<Product[]> {

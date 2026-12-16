@@ -35,7 +35,7 @@ import {
   type StoreOffer,
 } from '../types/store.ts';
 import { COPY } from '../i18n/copy.ts';
-import { buildSitemapXml, getBestStoreOffer } from '../utils/seo.ts';
+import { buildSitemapXml, DEFAULT_LAST_PRICE_CHECKED, getBestStoreOffer } from '../utils/seo.ts';
 import { buildAiResearchPrompt, parseAiResearchResponse } from '../utils/aiResearch.ts';
 import {
   clearAllLocalProducts,
@@ -90,6 +90,8 @@ interface ProductFormState {
   originalPriceUsd: string;
   rating: string;
   reviewCount: string;
+  searchKeywords: string;
+  lastPriceChecked: string;
   imageUrl: string;
   videoUrl: string;
   descriptionEn: string;
@@ -112,6 +114,7 @@ interface ProductFormState {
   isProductOfTheDay: boolean;
   isWeeklyTrend: boolean;
   isEditorsChoice: boolean;
+  isTodaysPick: boolean;
 }
 
 function createEmptyForm(): ProductFormState {
@@ -121,7 +124,9 @@ function createEmptyForm(): ProductFormState {
     category: 'smart-home',
     originalPriceUsd: '',
     rating: '4.9',
-    reviewCount: '150',
+    reviewCount: '0',
+    searchKeywords: '',
+    lastPriceChecked: DEFAULT_LAST_PRICE_CHECKED,
     imageUrl: '',
     videoUrl: '',
     descriptionEn: '',
@@ -144,6 +149,7 @@ function createEmptyForm(): ProductFormState {
     isProductOfTheDay: false,
     isWeeklyTrend: false,
     isEditorsChoice: true,
+    isTodaysPick: false,
   };
 }
 
@@ -256,11 +262,11 @@ export function AdminModal({
         .slice(0, 3)
         .map((b) => `• ${b}`)
         .join('\n');
-      setBroadcastSubject(`✨ ترشيح نوفا بيكس الذكي: ${selected.nameAr} (السعر وقت الإدراج $${best.priceUsd})`);
+      setBroadcastSubject(`✨ ترشيح نوفا بيكس الذكي: ${selected.nameAr} ($${best.priceUsd})`);
       setBroadcastBody(
         `مرحباً،\n\nاخترنا لك اليوم منتجاً عملياً مميزاً لحياتك اليومية من منصة نوفا بيكس (NovaPicks):\n\n` +
           `📌 المنتج: ${selected.nameAr}\n` +
-          `💰 السعر وقت الإدراج (قابل للتغيير): $${best.priceUsd} عبر ${best.storeName}\n` +
+          `💰 آخر فحص للسعر (${selected.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED}): $${best.priceUsd} عبر ${best.storeName}\n` +
           (imageLink ? `🖼️ رابط صورة المنتج: ${imageLink}\n` : '') +
           `\nأهم الفوائد لحياتك اليومية:\n${bullets || `• ${selected.descriptionAr}`}\n\n` +
           `🔎 اطلع على المراجعة الكاملة والعيوب الصريحة وطريقة التشغيل وتحقق من السعر الحالي في صفحة التاجر:\n${productLink}\n\n` +
@@ -274,12 +280,12 @@ export function AdminModal({
         .map((b) => `• ${b}`)
         .join('\n');
       setBroadcastSubject(
-        `✨ NovaPicks Smart Find: ${selected.nameEn} ($${best.priceUsd} when listed)`
+        `✨ NovaPicks Smart Find: ${selected.nameEn} ($${best.priceUsd})`
       );
       setBroadcastBody(
         `Hi there,\n\nHere is today's handpicked daily-life gadget from NovaPicks:\n\n` +
           `📌 Product: ${selected.nameEn}\n` +
-          `💰 Price when listed (subject to change): $${best.priceUsd} on ${best.storeName}\n` +
+          `💰 Last checked (${selected.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED}): $${best.priceUsd} on ${best.storeName} (subject to change)\n` +
           (imageLink ? `🖼️ Product Image: ${imageLink}\n` : '') +
           `\nWhy it helps your daily routine:\n${bullets || `• ${selected.descriptionEn}`}\n\n` +
           `🔎 Read our full honest breakdown (including cons, setup guide & current merchant link):\n${productLink}\n\n` +
@@ -442,13 +448,19 @@ export function AdminModal({
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const parsedReviewCount = Number(form.reviewCount);
     const payload = {
       nameEn: form.nameEn,
       nameAr: form.nameAr || form.nameEn,
       category: form.category,
       originalPriceUsd: form.originalPriceUsd ? Number(form.originalPriceUsd) : undefined,
       rating: Number(form.rating) || 4.8,
-      reviewCount: Number(form.reviewCount) || 120,
+      reviewCount:
+        Number.isFinite(parsedReviewCount) && parsedReviewCount > 0
+          ? Math.round(parsedReviewCount)
+          : 0,
+      searchKeywords: form.searchKeywords.trim(),
+      lastPriceChecked: form.lastPriceChecked.trim() || DEFAULT_LAST_PRICE_CHECKED,
       imageUrl: form.imageUrl,
       videoUrl: form.videoUrl,
       descriptionEn: form.descriptionEn,
@@ -473,6 +485,7 @@ export function AdminModal({
       isProductOfTheDay: form.isProductOfTheDay,
       isWeeklyTrend: form.isWeeklyTrend,
       isEditorsChoice: form.isEditorsChoice,
+      isTodaysPick: form.isTodaysPick,
     };
 
     try {
@@ -598,7 +611,7 @@ export function AdminModal({
 
   const handleQuickToggle = async (
     product: Product,
-    field: 'isProductOfTheDay' | 'isWeeklyTrend' | 'isEditorsChoice'
+    field: 'isProductOfTheDay' | 'isWeeklyTrend' | 'isEditorsChoice' | 'isTodaysPick'
   ) => {
     if (!token) return;
     try {
@@ -752,7 +765,9 @@ export function AdminModal({
       category: product.category,
       originalPriceUsd: product.originalPriceUsd ? String(product.originalPriceUsd) : '',
       rating: String(product.rating),
-      reviewCount: String(product.reviewCount),
+      reviewCount: String(product.reviewCount || 0),
+      searchKeywords: product.searchKeywords || '',
+      lastPriceChecked: product.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED,
       imageUrl: product.imageUrl,
       videoUrl: product.videoUrl || '',
       descriptionEn: product.descriptionEn,
@@ -775,6 +790,7 @@ export function AdminModal({
       isProductOfTheDay: product.isProductOfTheDay,
       isWeeklyTrend: product.isWeeklyTrend,
       isEditorsChoice: product.isEditorsChoice,
+      isTodaysPick: Boolean(product.isTodaysPick),
     });
     setFormFeedback(null);
     setTab('form');
@@ -1285,16 +1301,60 @@ export function AdminModal({
                     </div>
                   </div>
 
+                  {/* Trust & Smart Search Metadata: Review Count, Last Price Checked & Short Code */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#E5C158] mb-1">
+                        {lang === 'ar' ? 'عدد المراجعات (0 يخفي التقييم)' : 'Review Count (0 hides rating)'}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={form.reviewCount}
+                        onChange={(e) => setForm({ ...form, reviewCount: e.target.value })}
+                        placeholder="0"
+                        className="w-full h-10 px-3 text-sm bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#E5C158] mb-1">
+                        {lang === 'ar' ? 'تاريخ آخر فحص للسعر' : 'Last Price Checked'}
+                      </label>
+                      <input
+                        type="text"
+                        value={form.lastPriceChecked}
+                        onChange={(e) => setForm({ ...form, lastPriceChecked: e.target.value })}
+                        placeholder="Dec 16, 2026"
+                        className="w-full h-10 px-3 text-sm bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#E5C158] mb-1">
+                        {lang === 'ar'
+                          ? 'كود البحث / كلمات مفتاحية (اختياري)'
+                          : 'Search Code / Keywords (Optional)'}
+                      </label>
+                      <input
+                        type="text"
+                        value={form.searchKeywords}
+                        onChange={(e) => setForm({ ...form, searchKeywords: e.target.value })}
+                        placeholder="e.g. VACUUM01, NECK01, SCALE01"
+                        className="w-full h-10 px-3 text-sm bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg"
+                      />
+                    </div>
+                  </div>
+
                   {/* 6 Global Stores Price & Affiliate Link Grid */}
                   <div className="bg-[#070E22]/80 border border-[#D4AF37]/30 rounded-xl p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-xs font-bold text-[#FACC15]">
                         {lang === 'ar'
-                          ? 'روابط المتاجر والأسعار وقت الإدراج (أدخل السعر ورابط العمولة للمتاجر المتوفرة)'
-                          : 'Merchant Offers & Listed Prices (Enter Price & Affiliate URL for available stores)'}
+                          ? 'روابط المتاجر والأسعار (أدخل السعر ورابط العمولة للمتاجر المتوفرة فقط)'
+                          : 'Merchant Offers & Prices (Enter Price & Affiliate URL for available stores only)'}
                       </h3>
                       <span className="text-[11px] font-medium text-slate-300">
-                        {t.priceWhenListed}
+                        {t.lastCheckedPrefix} {form.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED}
                       </span>
                     </div>
 
@@ -1665,6 +1725,16 @@ export function AdminModal({
                       <Zap className="w-3.5 h-3.5 text-[#EF4444]" />
                       <span>{t.showInTrendingLabel}</span>
                     </label>
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#FACC15] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.isTodaysPick}
+                        onChange={(e) => setForm({ ...form, isTodaysPick: e.target.checked })}
+                        className="w-4 h-4 accent-[#FACC15]"
+                      />
+                      <Sparkles className="w-3.5 h-3.5 text-[#FACC15]" />
+                      <span>{t.pinToTodaysPicksLabel}</span>
+                    </label>
                     <label className="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
                       <input
                         type="checkbox"
@@ -1848,6 +1918,17 @@ export function AdminModal({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleQuickToggle(product, 'isTodaysPick')}
+                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                                product.isTodaysPick
+                                  ? 'bg-[#D4AF37] text-[#070E22]'
+                                  : 'bg-[#0F1938] border border-slate-700 text-slate-300 hover:border-[#D4AF37]/40'
+                              }`}
+                            >
+                              {lang === 'ar' ? 'مختارات اليوم' : "Today's Pick"}
+                            </button>
                             <button
                               type="button"
                               onClick={() => handleQuickToggle(product, 'isProductOfTheDay')}
