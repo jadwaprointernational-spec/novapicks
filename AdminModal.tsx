@@ -60,6 +60,7 @@ import {
   saveLocalSettings,
   setupLocalAdminPassword,
   updateLocalProduct,
+  updateLocalTodaysPickPosition,
   verifyLocalAdminPassword,
 } from '../utils/localStore.ts';
 
@@ -96,6 +97,7 @@ interface ProductFormState {
   originalPriceUsd: string;
   rating: string;
   reviewCount: string;
+  code: string;
   searchKeywords: string;
   lastPriceChecked: string;
   imageUrl: string;
@@ -121,6 +123,7 @@ interface ProductFormState {
   isWeeklyTrend: boolean;
   isEditorsChoice: boolean;
   isTodaysPick: boolean;
+  todaysPickOrder: '' | '1' | '2' | '3';
 }
 
 function createEmptyForm(): ProductFormState {
@@ -131,6 +134,7 @@ function createEmptyForm(): ProductFormState {
     originalPriceUsd: '',
     rating: '4.9',
     reviewCount: '0',
+    code: '',
     searchKeywords: '',
     lastPriceChecked: DEFAULT_LAST_PRICE_CHECKED,
     imageUrl: '',
@@ -156,6 +160,7 @@ function createEmptyForm(): ProductFormState {
     isWeeklyTrend: false,
     isEditorsChoice: true,
     isTodaysPick: false,
+    todaysPickOrder: '',
   };
 }
 
@@ -469,6 +474,7 @@ export function AdminModal({
         Number.isFinite(parsedReviewCount) && parsedReviewCount > 0
           ? Math.round(parsedReviewCount)
           : 0,
+      code: form.code.trim(),
       searchKeywords: form.searchKeywords.trim(),
       lastPriceChecked: form.lastPriceChecked.trim() || DEFAULT_LAST_PRICE_CHECKED,
       imageUrl: form.imageUrl,
@@ -495,7 +501,10 @@ export function AdminModal({
       isProductOfTheDay: form.isProductOfTheDay,
       isWeeklyTrend: form.isWeeklyTrend,
       isEditorsChoice: form.isEditorsChoice,
-      isTodaysPick: form.isTodaysPick,
+      isTodaysPick: Boolean(form.todaysPickOrder) || form.isTodaysPick,
+      todaysPickOrder: form.todaysPickOrder
+        ? (Number(form.todaysPickOrder) as 1 | 2 | 3)
+        : null,
     };
 
     try {
@@ -626,6 +635,16 @@ export function AdminModal({
     if (!token) return;
     try {
       const nextProducts = await updateLocalProduct(product.id, { [field]: !product[field] });
+      onCatalogUpdated(nextProducts);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSetTodaysPickOrder = async (productId: string, order: 1 | 2 | 3 | null) => {
+    if (!token) return;
+    try {
+      const nextProducts = await updateLocalTodaysPickPosition(productId, order);
       onCatalogUpdated(nextProducts);
     } catch {
       // ignore
@@ -776,6 +795,7 @@ export function AdminModal({
       originalPriceUsd: product.originalPriceUsd ? String(product.originalPriceUsd) : '',
       rating: String(product.rating),
       reviewCount: String(product.reviewCount || 0),
+      code: product.code || '',
       searchKeywords: product.searchKeywords || '',
       lastPriceChecked: product.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED,
       imageUrl: product.imageUrl,
@@ -800,7 +820,13 @@ export function AdminModal({
       isProductOfTheDay: product.isProductOfTheDay,
       isWeeklyTrend: product.isWeeklyTrend,
       isEditorsChoice: product.isEditorsChoice,
-      isTodaysPick: Boolean(product.isTodaysPick),
+      isTodaysPick: Boolean(product.isTodaysPick) || Boolean(product.todaysPickOrder),
+      todaysPickOrder:
+        product.todaysPickOrder === 1 ||
+        product.todaysPickOrder === 2 ||
+        product.todaysPickOrder === 3
+          ? (String(product.todaysPickOrder) as '1' | '2' | '3')
+          : '',
     });
     setFormFeedback(null);
     setTab('form');
@@ -1327,8 +1353,8 @@ export function AdminModal({
                     </div>
                   </div>
 
-                  {/* Trust & Smart Search Metadata: Review Count, Last Price Checked & Short Code */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {/* Trust & Smart Search Metadata: Review Count, Last Price Checked, Exact Code & Keywords */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div>
                       <label className="block text-xs font-semibold text-[#E5C158] mb-1">
                         {lang === 'ar' ? 'عدد المراجعات (0 يخفي التقييم)' : 'Review Count (0 hides rating)'}
@@ -1356,16 +1382,31 @@ export function AdminModal({
                       />
                     </div>
                     <div>
+                      <label className="block text-xs font-semibold text-[#FACC15] mb-1">
+                        {lang === 'ar' ? 'كود البحث المباشر (Code)' : 'Exact Search Code (Optional)'}
+                      </label>
+                      <input
+                        type="text"
+                        value={form.code}
+                        onChange={(e) =>
+                          setForm({ ...form, code: e.target.value.toUpperCase() })
+                        }
+                        placeholder="e.g. VACUUM01, NECK01, SCALE01"
+                        dir="ltr"
+                        className="w-full h-10 px-3 text-sm font-mono bg-[#070E22] text-[#FACC15] border border-[#FACC15]/40 rounded-lg"
+                      />
+                    </div>
+                    <div>
                       <label className="block text-xs font-semibold text-[#E5C158] mb-1">
                         {lang === 'ar'
-                          ? 'كود البحث / كلمات مفتاحية (اختياري)'
-                          : 'Search Code / Keywords (Optional)'}
+                          ? 'كلمات مفتاحية إضافية (اختياري)'
+                          : 'Extra Keywords (Optional)'}
                       </label>
                       <input
                         type="text"
                         value={form.searchKeywords}
                         onChange={(e) => setForm({ ...form, searchKeywords: e.target.value })}
-                        placeholder="e.g. VACUUM01, NECK01, SCALE01"
+                        placeholder="cordless stick vacuum, cordless..."
                         className="w-full h-10 px-3 text-sm bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg"
                       />
                     </div>
@@ -1751,15 +1792,28 @@ export function AdminModal({
                       <Zap className="w-3.5 h-3.5 text-[#EF4444]" />
                       <span>{t.showInTrendingLabel}</span>
                     </label>
-                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#FACC15] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={form.isTodaysPick}
-                        onChange={(e) => setForm({ ...form, isTodaysPick: e.target.checked })}
-                        className="w-4 h-4 accent-[#FACC15]"
-                      />
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#FACC15]">
                       <Sparkles className="w-3.5 h-3.5 text-[#FACC15]" />
-                      <span>{t.pinToTodaysPicksLabel}</span>
+                      <span>
+                        {lang === 'ar' ? 'ترتيب مختارات اليوم:' : "Today's Picks Position:"}
+                      </span>
+                      <select
+                        value={form.todaysPickOrder}
+                        onChange={(e) => {
+                          const val = e.target.value as '' | '1' | '2' | '3';
+                          setForm({
+                            ...form,
+                            todaysPickOrder: val,
+                            isTodaysPick: val !== '',
+                          });
+                        }}
+                        className="h-8 px-2 text-xs font-bold bg-[#070E22] text-[#FACC15] border border-[#D4AF37]/40 rounded-lg cursor-pointer"
+                      >
+                        <option value="">{lang === 'ar' ? 'غير مثبت' : 'Not Pinned'}</option>
+                        <option value="1">{lang === 'ar' ? 'المركز #1' : 'Position #1'}</option>
+                        <option value="2">{lang === 'ar' ? 'المركز #2' : 'Position #2'}</option>
+                        <option value="3">{lang === 'ar' ? 'المركز #3' : 'Position #3'}</option>
+                      </select>
                     </label>
                     <label className="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
                       <input
@@ -1897,6 +1951,68 @@ export function AdminModal({
                     )}
                   </div>
 
+                  {products.length > 0 && (
+                    <div className="p-4 rounded-xl border border-[#FACC15]/35 bg-[#070E22]/85 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#FACC15] inline-flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>
+                            {lang === 'ar'
+                              ? 'ترتيب عرض «مختارات اليوم» يدوياً (#1، #2، #3)'
+                              : "Manual Today's Picks Order (Positions #1, #2, #3)"}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        {([1, 2, 3] as const).map((slot) => {
+                          const assigned = products.find((p) => p.todaysPickOrder === slot);
+                          return (
+                            <div
+                              key={slot}
+                              className="p-2.5 rounded-lg bg-[#0F1938] border border-[#D4AF37]/25 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                                <span className="text-[#FACC15]">#{slot}</span>
+                                {assigned && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleSetTodaysPickOrder(assigned.id, null)}
+                                    className="text-slate-400 hover:text-[#EF4444] cursor-pointer"
+                                  >
+                                    {lang === 'ar' ? 'إزالة' : 'Clear'}
+                                  </button>
+                                )}
+                              </div>
+                              <select
+                                aria-label={`Today's Pick Position #${slot}`}
+                                value={assigned?.id || ''}
+                                onChange={(e) => {
+                                  const selectedId = e.target.value;
+                                  if (selectedId) {
+                                    void handleSetTodaysPickOrder(selectedId, slot);
+                                  } else if (assigned) {
+                                    void handleSetTodaysPickOrder(assigned.id, null);
+                                  }
+                                }}
+                                className="w-full h-9 px-2 text-xs bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg cursor-pointer"
+                              >
+                                <option value="">
+                                  {lang === 'ar' ? '— تلقائي / غير محدد —' : '— Auto / Unassigned —'}
+                                </option>
+                                {products.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.code ? `[${p.code}] ` : ''}
+                                    {lang === 'ar' ? p.nameAr : p.nameEn}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {products.length === 0 ? (
                     <div className="py-10 text-center border border-dashed border-[#D4AF37]/30 rounded-xl bg-[#070E22]/50">
                       <p className="text-sm font-semibold text-[#E5C158]">
@@ -1924,7 +2040,7 @@ export function AdminModal({
                           className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-[#D4AF37]/20 bg-[#070E22]/70"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2 text-xs text-slate-300">
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
                               <span className="font-semibold text-[#10B981]">
                                 {product.storeName}
                               </span>
@@ -1937,6 +2053,14 @@ export function AdminModal({
                                 {(product.storeOffers?.length || 1)}{' '}
                                 {lang === 'ar' ? 'متاجر' : 'stores'}
                               </span>
+                              {product.code && (
+                                <>
+                                  <span>·</span>
+                                  <span className="text-[11px] font-mono font-bold text-[#FACC15]">
+                                    {product.code}
+                                  </span>
+                                </>
+                              )}
                             </div>
                             <p className="text-sm font-semibold text-white truncate">
                               {lang === 'ar' ? product.nameAr : product.nameEn}
@@ -1944,17 +2068,35 @@ export function AdminModal({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleQuickToggle(product, 'isTodaysPick')}
-                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
-                                product.isTodaysPick
-                                  ? 'bg-[#D4AF37] text-[#070E22]'
-                                  : 'bg-[#0F1938] border border-slate-700 text-slate-300 hover:border-[#D4AF37]/40'
-                              }`}
-                            >
-                              {lang === 'ar' ? 'مختارات اليوم' : "Today's Pick"}
-                            </button>
+                            <div className="inline-flex items-center rounded-lg border border-slate-700 overflow-hidden bg-[#0F1938]">
+                              {([1, 2, 3] as const).map((slot) => {
+                                const isActiveSlot = product.todaysPickOrder === slot;
+                                return (
+                                  <button
+                                    key={slot}
+                                    type="button"
+                                    onClick={() =>
+                                      void handleSetTodaysPickOrder(
+                                        product.id,
+                                        isActiveSlot ? null : slot
+                                      )
+                                    }
+                                    title={
+                                      lang === 'ar'
+                                        ? `تعيين في مختارات اليوم #${slot}`
+                                        : `Assign to Today's Picks #${slot}`
+                                    }
+                                    className={`px-2 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                                      isActiveSlot
+                                        ? 'bg-[#FACC15] text-[#070E22]'
+                                        : 'text-slate-300 hover:text-[#FACC15]'
+                                    }`}
+                                  >
+                                    #{slot}
+                                  </button>
+                                );
+                              })}
+                            </div>
                             <button
                               type="button"
                               onClick={() => handleQuickToggle(product, 'isProductOfTheDay')}

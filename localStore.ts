@@ -12,6 +12,7 @@ import {
   type StoreOffer,
   type NewsletterSubscriber,
 } from '../types/store.ts';
+import { normalizeProductCode } from './seo.ts';
 
 export const LS_INIT_KEY = 'hasInitializedCatalog';
 export const LS_PRODUCTS_KEY = 'novapicks_catalog_products';
@@ -115,6 +116,39 @@ function parseStringList(raw: unknown, max = 6): string[] {
       .slice(0, max);
   }
   return [];
+}
+
+function inferInitialProductCode(p: {
+  code?: unknown;
+  nameEn?: unknown;
+  slug?: unknown;
+}): string | undefined {
+  if (typeof p.code === 'string') {
+    const cleaned = normalizeProductCode(p.code);
+    return cleaned || undefined;
+  }
+  const haystack = `${typeof p.nameEn === 'string' ? p.nameEn : ''} ${
+    typeof p.slug === 'string' ? p.slug : ''
+  }`.toLowerCase();
+  if (haystack.includes('laresar') && haystack.includes('vacuum')) {
+    return 'VACUUM01';
+  }
+  if (
+    haystack.includes('neck') &&
+    haystack.includes('massager') &&
+    (haystack.includes('shoulder') || haystack.includes('shiatsu'))
+  ) {
+    return 'NECK01';
+  }
+  if (haystack.includes('icomon') && haystack.includes('scale')) {
+    return 'SCALE01';
+  }
+  return undefined;
+}
+
+function normalizeTodaysPickOrder(raw: unknown): 1 | 2 | 3 | undefined {
+  const n = Number(raw);
+  return n === 1 || n === 2 || n === 3 ? n : undefined;
 }
 
 function normalizeProduct(p: Partial<Product>): Product {
@@ -273,7 +307,9 @@ function normalizeProduct(p: Partial<Product>): Product {
     isProductOfTheDay: Boolean(p.isProductOfTheDay),
     isWeeklyTrend: Boolean(p.isWeeklyTrend),
     isEditorsChoice: Boolean(p.isEditorsChoice),
-    isTodaysPick: Boolean(p.isTodaysPick),
+    isTodaysPick: Boolean(p.isTodaysPick) || Boolean(normalizeTodaysPickOrder(p.todaysPickOrder)),
+    todaysPickOrder: normalizeTodaysPickOrder(p.todaysPickOrder),
+    code: inferInitialProductCode(p),
     searchKeywords: typeof p.searchKeywords === 'string' ? p.searchKeywords.trim() : '',
     lastPriceChecked:
       typeof p.lastPriceChecked === 'string' && p.lastPriceChecked.trim()
@@ -808,22 +844,63 @@ export interface ProductSaveInput {
   isWeeklyTrend: boolean;
   isEditorsChoice: boolean;
   isTodaysPick?: boolean;
+  todaysPickOrder?: 1 | 2 | 3 | null;
+  code?: string;
   searchKeywords?: string;
   lastPriceChecked?: string;
 }
 
+function setTodaysPickPosition(
+  list: Product[],
+  targetId: string,
+  order: 1 | 2 | 3 | null
+): Product[] {
+  return list.map((p) => {
+    if (p.id === targetId) {
+      return order
+        ? { ...p, todaysPickOrder: order, isTodaysPick: true }
+        : { ...p, todaysPickOrder: undefined, isTodaysPick: false };
+    }
+    if (order && p.todaysPickOrder === order) {
+      return { ...p, todaysPickOrder: undefined, isTodaysPick: false };
+    }
+    return p;
+  });
+}
+
 function enforceMaxTodaysPicks(list: Product[], newlyPinnedId?: string): Product[] {
-  const pinnedIds = list.filter((p) => p.isTodaysPick).map((p) => p.id);
+  const pinnedIds = list
+    .filter((p) => p.isTodaysPick || Boolean(p.todaysPickOrder))
+    .map((p) => p.id);
   if (pinnedIds.length <= 3) return list;
   const keepSet = new Set<string>();
   if (newlyPinnedId && pinnedIds.includes(newlyPinnedId)) {
     keepSet.add(newlyPinnedId);
   }
+  for (const p of list) {
+    if (keepSet.size >= 3) break;
+    if (p.todaysPickOrder) keepSet.add(p.id);
+  }
   for (const pid of pinnedIds) {
     if (keepSet.size >= 3) break;
     keepSet.add(pid);
   }
-  return list.map((p) => (p.isTodaysPick && !keepSet.has(p.id) ? { ...p, isTodaysPick: false } : p));
+  return list.map((p) =>
+    (p.isTodaysPick || p.todaysPickOrder) && !keepSet.has(p.id)
+      ? { ...p, isTodaysPick: false, todaysPickOrder: undefined }
+      : p
+  );
+}
+
+export async function updateLocalTodaysPickPosition(
+  id: string,
+  order: 1 | 2 | 3 | null
+): Promise<Product[]> {
+  const { products: stored } = await readCurrentStoredCatalog();
+  const current = stored !== null ? stored : await loadLocalCatalog();
+  const next = enforceMaxTodaysPicks(setTodaysPickPosition(current, id, order), order ? id : undefined);
+  await saveLocalCatalog(next);
+  return next;
 }
 
 export async function createLocalProduct(input: ProductSaveInput): Promise<Product[]> {
@@ -837,7 +914,10 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
   const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
   const now = new Date().toISOString();
   const isProductOfTheDay = Boolean(input.isProductOfTheDay);
-  const isTodaysPick = Boolean(input.isTodaysPick);
+  const explicitOrder = normalizeTodaysPickOrder(input.todaysPickOrder);
+  const isTodaysPick = Boolean(input.isTodaysPick) || Boolean(explicitOrder);
+  const normalizedCode =
+    input.code !== undefined ? normalizeProductCode(input.code) : inferInitialProductCode({ nameEn: input.nameEn });
 
   const baseProducts = isProductOfTheDay
     ? current.map((p) => ({ ...p, isProductOfTheDay: false }))
@@ -903,6 +983,8 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
     isWeeklyTrend: Boolean(input.isWeeklyTrend),
     isEditorsChoice: Boolean(input.isEditorsChoice),
     isTodaysPick,
+    todaysPickOrder: explicitOrder,
+    code: normalizedCode || undefined,
     searchKeywords: typeof input.searchKeywords === 'string' ? input.searchKeywords.trim() : '',
     lastPriceChecked:
       typeof input.lastPriceChecked === 'string' && input.lastPriceChecked.trim()
@@ -912,7 +994,10 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
     updatedAt: now,
   };
 
-  const nextRaw = [newProduct, ...baseProducts];
+  let nextRaw = [newProduct, ...baseProducts];
+  if (explicitOrder) {
+    nextRaw = setTodaysPickPosition(nextRaw, newProduct.id, explicitOrder);
+  }
   const next = isTodaysPick ? enforceMaxTodaysPicks(nextRaw, newProduct.id) : nextRaw;
   await saveLocalCatalog(next);
   return next;
@@ -934,8 +1019,16 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
   const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
   const isProductOfTheDay =
     input.isProductOfTheDay !== undefined ? Boolean(input.isProductOfTheDay) : existing.isProductOfTheDay;
+  const nextOrder =
+    input.todaysPickOrder !== undefined
+      ? normalizeTodaysPickOrder(input.todaysPickOrder)
+      : existing.todaysPickOrder;
   const isTodaysPick =
-    input.isTodaysPick !== undefined ? Boolean(input.isTodaysPick) : Boolean(existing.isTodaysPick);
+    input.todaysPickOrder !== undefined
+      ? Boolean(nextOrder) || Boolean(input.isTodaysPick)
+      : input.isTodaysPick !== undefined
+        ? Boolean(input.isTodaysPick)
+        : Boolean(existing.isTodaysPick);
 
   const baseProducts = isProductOfTheDay
     ? current.map((p) => (p.id === id ? p : { ...p, isProductOfTheDay: false }))
@@ -1033,6 +1126,8 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
     isEditorsChoice:
       input.isEditorsChoice !== undefined ? Boolean(input.isEditorsChoice) : existing.isEditorsChoice,
     isTodaysPick,
+    todaysPickOrder: isTodaysPick ? nextOrder : undefined,
+    code: input.code !== undefined ? normalizeProductCode(input.code) || undefined : existing.code,
     searchKeywords:
       input.searchKeywords !== undefined
         ? input.searchKeywords.trim()
@@ -1045,7 +1140,11 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
   };
 
   baseProducts[idx] = updated;
-  const finalProducts = isTodaysPick ? enforceMaxTodaysPicks(baseProducts, id) : baseProducts;
+  let orderedProducts = baseProducts;
+  if (isTodaysPick && nextOrder) {
+    orderedProducts = setTodaysPickPosition(baseProducts, id, nextOrder);
+  }
+  const finalProducts = isTodaysPick ? enforceMaxTodaysPicks(orderedProducts, id) : orderedProducts;
   await saveLocalCatalog(finalProducts);
   return finalProducts;
 }

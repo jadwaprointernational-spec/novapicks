@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { GoogleGenAI } from '@google/genai';
 import {
   ArrowUpRight,
@@ -101,6 +101,7 @@ export interface Product {
   originalPriceUsd?: number;
   rating: number;
   reviewCount: number;
+  code?: string;
   searchKeywords?: string;
   lastPriceChecked?: string;
   storeName: StoreName;
@@ -119,6 +120,7 @@ export interface Product {
   isWeeklyTrend: boolean;
   isEditorsChoice: boolean;
   isTodaysPick?: boolean;
+  todaysPickOrder?: 1 | 2 | 3;
   createdAt: string;
   updatedAt: string;
 }
@@ -486,7 +488,7 @@ export const COPY: Record<
       'Prices and shipping are confirmed on the store page before ordering.',
     editorialTitle: 'Independently curated picks with honest product breakdowns',
     editorialBody:
-      'We pick and explain products so you can decide faster. Each recommendation links to major retail marketplaces such as Amazon, eBay, AliExpress, Temu, and Walmart—prices and discounts change often, so always verify the current price on the merchant’s page before buying.',
+      "We pick and explain products so you can decide faster. Prices and discounts change often, so always verify the current price on the merchant's page before buying.",
     aboutUs: 'About NovaPicks',
     contactUs: 'Contact',
     contactBody:
@@ -494,12 +496,12 @@ export const COPY: Record<
     privacyPolicy: 'Privacy Policy',
     shippingPolicy: 'Shipping & Returns',
     shippingPolicyBody:
-      'NovaPicks does not sell, pack, or ship products directly, and we never process payments. All orders, shipping timelines, delivery fees, warranties, and return/refund policies are handled exclusively by the respective merchant store (such as Amazon, eBay, AliExpress, Temu, or Walmart) where you place your order. Please verify the current price, shipping estimate, and return terms on the merchant store page before checking out.',
+      'NovaPicks does not sell, pack, or ship products directly, and we never process payments. All orders, shipping timelines, delivery fees, warranties, and return/refund policies are handled exclusively by the respective merchant store where you place your order. Please verify the current price, shipping estimate, and return terms on the merchant store page before checking out.',
     disclosureTitle: 'Affiliate Disclosure',
     disclosureBody:
       'NovaPicks is reader-supported. When you buy through links on our site, we may earn an affiliate commission at no extra cost to you. NovaPicks curates smart home & wellness finds with honest pros and cons and does not sell products directly—all orders, shipping, and returns are handled by the respective merchant stores.',
     aboutBody:
-      'NovaPicks is an independent curation and product-research guide focused on smart home & wellness finds, complete with honest pros, potential drawbacks, and setup notes so you can decide faster. NovaPicks does not sell products directly; orders, payments, shipping, and returns are handled directly by the respective merchant stores (such as Amazon, eBay, AliExpress, Temu, and Walmart).',
+      'NovaPicks is an independent curation and product-research guide focused on smart home & wellness finds, complete with honest pros, potential drawbacks, and setup notes so you can decide faster. NovaPicks does not sell products directly; orders, payments, shipping, and returns are handled directly by the respective merchant stores.',
     privacyBody:
       'NovaPicks respects your privacy. Your Wishlist favorites, language/currency preferences, and lightweight click/UTM stats remain stored locally in your browser. If you submit the product request or newsletter form, only the details you type are sent via Web3Forms to fulfill your request. We do not sell or share personal data with third parties.',
     copyright: '© 2026 NovaPicks. Curated Smart Picks & Honest Product Guides.',
@@ -522,7 +524,7 @@ export const COPY: Record<
     close: 'Close',
     conciergeTitle: '🎯 Request Any Product — Register for Free & Let Us Help Track It Down!',
     conciergeSubtitle:
-      'Tell us what gadget or gear you want. Join for free and our curation team will search Amazon, eBay, AliExpress, Temu, and Walmart for matching options.',
+      'Tell us what gadget or gear you want. Join for free and our curation team will search active partner marketplaces for matching options.',
     conciergeNameLabel: 'Your Name',
     conciergeEmailLabel: 'Email (Free Registration)',
     conciergeProductLabel: 'Product Name or Specs',
@@ -659,7 +661,7 @@ export const COPY: Record<
       'يتم تأكيد السعر وتكلفة الشحن في صفحة المتجر قبل إتمام الطلب.',
     editorialTitle: 'منتجات مختارة بعناية مع شروحات شفافة لمساعدتك على القرار',
     editorialBody:
-      'ننتقي المنتجات ونشرح مزاياها وعيوبها لتقرر بسرعة عبر متاجر مثل Amazon و eBay و AliExpress و Temu و Walmart. الأسعار والخصومات تتغير باستمرار، فتحقق دائماً من السعر الحالي في صفحة التاجر قبل الشراء.',
+      'ننتقي المنتجات ونشرح مزاياها وعيوبها لتقرر بسرعة. الأسعار والخصومات تتغير باستمرار، فتحقق دائماً من السعر الحالي في صفحة التاجر قبل الشراء.',
     aboutUs: 'عن نوفا بيكس',
     contactUs: 'تواصل معنا',
     contactBody:
@@ -667,7 +669,7 @@ export const COPY: Record<
     privacyPolicy: 'سياسة الخصوصية',
     shippingPolicy: 'الشحن والاسترجاع',
     shippingPolicyBody:
-      'منصة نوفا بيكس لا تبيع المنتجات مباشرة ولا تعالج المدفوعات ولا تقوم بالشحن. تتم جميع الطلبات وعمليات الدفع والتوصيل والضمان والاسترجاع مباشرة عبر المتاجر المعنية (مثل Amazon و eBay و AliExpress و Temu و Walmart). يرجى مراجعة السعر وتكلفة الشحن وسياسة الإرجاع في صفحة التاجر قبل الشراء.',
+      'منصة نوفا بيكس لا تبيع المنتجات مباشرة ولا تعالج المدفوعات ولا تقوم بالشحن. تتم جميع الطلبات وعمليات الدفع والتوصيل والضمان والاسترجاع مباشرة عبر المتاجر المعنية. يرجى مراجعة السعر وتكلفة الشحن وسياسة الإرجاع في صفحة التاجر قبل الشراء.',
     disclosureTitle: 'إفصاح الشراكة',
     disclosureBody:
       'منصة نوفا بيكس مدعومة من القرّاء. عند شرائك عبر الروابط في موقعنا، قد نحصل على عمولة دون أي تكلفة إضافية عليك. نوفا بيكس تنتقي منتجات المنزل الذكي والعناية مع عرض المزايا والعيوب ولا تبيع مباشرة؛ الطلبات والشحن والاسترجاع تتم عبر المتاجر المختصة.',
@@ -696,7 +698,7 @@ export const COPY: Record<
     conciergeTitle:
       '🎯 اطلب أي منتج تريده — سجّل مجاناً وسنساعدك في البحث عنه عبر المتاجر العالمية!',
     conciergeSubtitle:
-      'سجّل مجاناً واكتب اسم المنتج وميزانيتك، وسينظر فريقنا في Amazon و eBay و AliExpress و Temu و Walmart لتوفير رابط مناسب.',
+      'سجّل مجاناً واكتب اسم المنتج وميزانيتك، وسينظر فريقنا في المتاجر الشريكة المتاحة لتوفير رابط مناسب.',
     conciergeNameLabel: 'الاسم الكامل',
     conciergeEmailLabel: 'البريد الإلكتروني (تسجيل مجاني)',
     conciergeProductLabel: 'اسم المنتج أو مواصفاته',
@@ -1370,10 +1372,43 @@ export function getLastPriceChecked(product?: Pick<Product, 'lastPriceChecked'> 
   return val || DEFAULT_LAST_PRICE_CHECKED;
 }
 
+export function normalizeProductCode(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().toUpperCase().replace(/[\s-]+/g, '');
+}
+
+export function isExcludedFromDefaultTodaysPicks(product: Product): boolean {
+  const haystack = `${product.nameEn} ${product.nameAr} ${product.slug}`.toLowerCase();
+  return (
+    /\btv\s*stand\b/.test(haystack) ||
+    /\bmini\s*fridge\b/.test(haystack) ||
+    /\belectric\s*hot\s*pot\b/.test(haystack) ||
+    /\bhot\s*pot\b/.test(haystack) ||
+    haystack.includes('حامل تلفزيون') ||
+    haystack.includes('ثلاجة صغيرة') ||
+    haystack.includes('قدر كهربائي')
+  );
+}
+
+export function getActiveCatalogStores(products: Product[]): StoreName[] {
+  const counts = new Map<StoreName, number>();
+  for (const product of products) {
+    const offers = getSortedStoreOffers(product);
+    for (const offer of offers) {
+      if (typeof offer.affiliateUrl === 'string' && /^https?:\/\//i.test(offer.affiliateUrl.trim())) {
+        counts.set(offer.storeName, (counts.get(offer.storeName) || 0) + 1);
+      }
+    }
+  }
+  return GLOBAL_STORES.filter((store) => (counts.get(store) || 0) > 0).sort(
+    (a, b) => (counts.get(b) || 0) - (counts.get(a) || 0)
+  );
+}
+
 const SEARCH_SYNONYM_GROUPS: string[][] = [
-  ['cordless vacuum', 'stick vacuum', 'handheld vacuum', 'vacuum cleaner', 'vacuum01', 'مكنسة لاسلكية', 'مكنسة'],
-  ['neck massager', 'shoulder massager', 'cervical massager', 'massager', 'neck01', 'مدلك رقبة', 'مساج'],
-  ['smart scale', 'body scale', 'weight scale', 'digital scale', 'scale01', 'ميزان ذكي'],
+  ['cordless vacuum', 'stick vacuum', 'handheld vacuum', 'vacuum cleaner', 'مكنسة لاسلكية', 'مكنسة'],
+  ['neck massager', 'shoulder massager', 'cervical massager', 'shiatsu massager', 'مدلك رقبة', 'مساج'],
+  ['smart scale', 'body scale', 'weight scale', 'digital scale', 'ميزان ذكي'],
   ['doorbell', 'video doorbell', 'smart doorbell', 'camera doorbell', 'جرس ذكي'],
   ['charger', 'charging station', 'power bank', 'magsafe', 'wireless charger', 'شاحن'],
   ['hydroponic', 'planter', 'herb garden', 'grow light', 'زراعة مائية'],
@@ -1381,6 +1416,19 @@ const SEARCH_SYNONYM_GROUPS: string[][] = [
   ['coffee', 'espresso', 'kettle', 'blender', 'kitchen', 'air fryer', 'مطبخ'],
   ['camping', 'travel', 'luggage', 'backpack', 'portable', 'lantern', 'سفر', 'تخييم'],
 ];
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function containsWholeTerm(haystack: string, term: string): boolean {
+  if (!term) return false;
+  if (/^[a-z0-9\s-]+$/i.test(term)) {
+    const pattern = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(term)}(?:$|[^a-z0-9])`, 'i');
+    return pattern.test(haystack);
+  }
+  return haystack.includes(term);
+}
 
 function expandSearchQueryTerms(rawQuery: string): { tokens: string[]; phrases: string[] } {
   const normalized = rawQuery.trim().toLowerCase();
@@ -1423,6 +1471,54 @@ export function searchCatalogProducts(products: Product[], rawQuery: string): Se
     return { matches: products, closestPicks: [], usedFallback: false };
   }
 
+  const normalizedCodeQuery = normalizeProductCode(rawQuery);
+  const hasExactCodeMatch =
+    normalizedCodeQuery.length > 0 &&
+    products.some(
+      (p) =>
+        normalizeProductCode(p.code) === normalizedCodeQuery ||
+        (p.searchKeywords || '')
+          .split(/[\s,;|]+/)
+          .some((k) => normalizeProductCode(k) === normalizedCodeQuery)
+    );
+  const looksLikeProductCode = /^[A-Z]{2,}\d+[A-Z0-9]*$/.test(normalizedCodeQuery);
+
+  // Strict code-query isolation: exact normalized code ranks #1 (+10000) and never leaks substring matches
+  if (hasExactCodeMatch || looksLikeProductCode) {
+    const codeMatches: Array<{ product: Product; index: number; score: number }> = [];
+    products.forEach((p, index) => {
+      const productCode = normalizeProductCode(p.code);
+      const keywordTokens = (p.searchKeywords || '')
+        .split(/[\s,;|]+/)
+        .map((k) => normalizeProductCode(k))
+        .filter(Boolean);
+
+      if (productCode && productCode === normalizedCodeQuery) {
+        codeMatches.push({ product: p, index, score: 10000 });
+      } else if (keywordTokens.includes(normalizedCodeQuery)) {
+        codeMatches.push({ product: p, index, score: 5000 });
+      }
+    });
+
+    if (codeMatches.length > 0) {
+      codeMatches.sort((a, b) => b.score - a.score || a.index - b.index);
+      return {
+        matches: codeMatches.map((e) => e.product),
+        closestPicks: [],
+        usedFallback: false,
+      };
+    }
+
+    const fallback = products
+      .filter((p) => !isExcludedFromDefaultTodaysPicks(p))
+      .slice(0, 3);
+    return {
+      matches: [],
+      closestPicks: fallback.length > 0 ? fallback : products.slice(0, 3),
+      usedFallback: true,
+    };
+  }
+
   const { tokens, phrases } = expandSearchQueryTerms(normalized);
   const directTokens = normalized
     .split(/[\s,;|/\\+]+/)
@@ -1432,7 +1528,8 @@ export function searchCatalogProducts(products: Product[], rawQuery: string): Se
   const scored = products.map((p, index) => {
     const catMeta = CATEGORIES.find((c) => c.id === p.category);
     const storeNames = (p.storeOffers || []).map((o) => o.storeName.toLowerCase()).join(' ');
-    const codeText = (p.searchKeywords || '').toLowerCase();
+    const codeText = `${p.code || ''} ${p.searchKeywords || ''}`.toLowerCase();
+    const titleOnlyText = `${p.nameEn} ${p.nameAr}`.toLowerCase();
     const titleText = `${p.nameEn} ${p.nameAr} ${p.slug} ${p.id}`.toLowerCase();
     const categoryText = catMeta
       ? `${catMeta.id} ${catMeta.labelEn} ${catMeta.labelAr} ${catMeta.shortEn} ${catMeta.shortAr}`.toLowerCase()
@@ -1459,46 +1556,45 @@ export function searchCatalogProducts(products: Product[], rawQuery: string): Se
 
     let score = 0;
 
-    if (codeText && (codeText === normalized || codeText.split(/[\s,;]+/).includes(normalized))) {
-      score += 120;
-    } else if (codeText && codeText.includes(normalized)) {
-      score += 80;
-    }
-
-    if (titleText.includes(normalized)) {
-      score += 65;
+    if (titleOnlyText.includes(normalized)) {
+      score += 90;
     } else if (bodyText.includes(normalized)) {
       score += 35;
     }
 
     for (const phrase of phrases) {
-      if (phrase !== normalized && fullText.includes(phrase)) {
-        score += 30;
+      if (phrase !== normalized && titleOnlyText.includes(phrase)) {
+        score += 45;
+      } else if (phrase !== normalized && fullText.includes(phrase)) {
+        score += 25;
       }
     }
 
     let directTokenHits = 0;
     for (const tok of directTokens) {
-      if (codeText.includes(tok)) {
+      if (containsWholeTerm(titleOnlyText, tok)) {
+        score += 35;
+        directTokenHits += 1;
+      } else if (containsWholeTerm(codeText, tok)) {
         score += 25;
         directTokenHits += 1;
-      } else if (titleText.includes(tok)) {
-        score += 18;
+      } else if (containsWholeTerm(`${categoryText} ${bodyText}`, tok)) {
+        score += 12;
         directTokenHits += 1;
-      } else if (categoryText.includes(tok) || bodyText.includes(tok)) {
+      } else if (titleOnlyText.includes(tok) && tok.length >= 5) {
         score += 10;
         directTokenHits += 1;
       }
     }
 
     for (const tok of tokens) {
-      if (!directTokens.includes(tok) && fullText.includes(tok)) {
+      if (!directTokens.includes(tok) && containsWholeTerm(fullText, tok)) {
         score += 6;
       }
     }
 
     const isExactMatch =
-      score >= 30 ||
+      score >= 45 ||
       (directTokens.length > 0 && directTokenHits === directTokens.length);
 
     return { product: p, index, score, isExactMatch };
@@ -1524,7 +1620,9 @@ export function searchCatalogProducts(products: Product[], rawQuery: string): Se
       ? partialMatches
       : [
           ...partialMatches,
-          ...products.filter((p) => !partialMatches.some((m) => m.id === p.id)),
+          ...products.filter(
+            (p) => !partialMatches.some((m) => m.id === p.id) && !isExcludedFromDefaultTodaysPicks(p)
+          ),
         ].slice(0, 3);
 
   return { matches: [], closestPicks, usedFallback: true };
@@ -2085,6 +2183,39 @@ function parseStringList(raw: unknown, max = 6): string[] {
   return [];
 }
 
+function inferInitialProductCode(p: {
+  code?: unknown;
+  nameEn?: unknown;
+  slug?: unknown;
+}): string | undefined {
+  if (typeof p.code === 'string') {
+    const cleaned = normalizeProductCode(p.code);
+    return cleaned || undefined;
+  }
+  const haystack = `${typeof p.nameEn === 'string' ? p.nameEn : ''} ${
+    typeof p.slug === 'string' ? p.slug : ''
+  }`.toLowerCase();
+  if (haystack.includes('laresar') && haystack.includes('vacuum')) {
+    return 'VACUUM01';
+  }
+  if (
+    haystack.includes('neck') &&
+    haystack.includes('massager') &&
+    (haystack.includes('shoulder') || haystack.includes('shiatsu'))
+  ) {
+    return 'NECK01';
+  }
+  if (haystack.includes('icomon') && haystack.includes('scale')) {
+    return 'SCALE01';
+  }
+  return undefined;
+}
+
+function normalizeTodaysPickOrder(raw: unknown): 1 | 2 | 3 | undefined {
+  const n = Number(raw);
+  return n === 1 || n === 2 || n === 3 ? n : undefined;
+}
+
 function normalizeProduct(p: Partial<Product>): Product {
   const rawAny = p as Partial<Product> & {
     offers?: unknown;
@@ -2206,6 +2337,7 @@ function normalizeProduct(p: Partial<Product>): Product {
         : undefined,
     rating,
     reviewCount,
+    code: inferInitialProductCode(p),
     searchKeywords:
       typeof p.searchKeywords === 'string' ? p.searchKeywords.trim() : undefined,
     lastPriceChecked:
@@ -2245,7 +2377,8 @@ function normalizeProduct(p: Partial<Product>): Product {
     isProductOfTheDay: Boolean(p.isProductOfTheDay),
     isWeeklyTrend: Boolean(p.isWeeklyTrend),
     isEditorsChoice: Boolean(p.isEditorsChoice),
-    isTodaysPick: Boolean(p.isTodaysPick),
+    isTodaysPick: Boolean(p.isTodaysPick) || Boolean(normalizeTodaysPickOrder(p.todaysPickOrder)),
+    todaysPickOrder: normalizeTodaysPickOrder(p.todaysPickOrder),
     createdAt: typeof p.createdAt === 'string' && p.createdAt ? p.createdAt : new Date().toISOString(),
     updatedAt: typeof p.updatedAt === 'string' && p.updatedAt ? p.updatedAt : new Date().toISOString(),
   };
@@ -2611,6 +2744,7 @@ export interface ProductSaveInput {
   originalPriceUsd?: number;
   rating: number;
   reviewCount: number;
+  code?: string;
   searchKeywords?: string;
   lastPriceChecked?: string;
   imageUrl: string;
@@ -2638,23 +2772,60 @@ export interface ProductSaveInput {
   isWeeklyTrend: boolean;
   isEditorsChoice: boolean;
   isTodaysPick?: boolean;
+  todaysPickOrder?: 1 | 2 | 3 | null;
 }
 
-function enforceMaxTodaysPicks(list: Product[], keepId?: string): Product[] {
-  let kept = keepId ? 1 : 0;
+function setTodaysPickPosition(
+  list: Product[],
+  targetId: string,
+  order: 1 | 2 | 3 | null
+): Product[] {
   return list.map((p) => {
-    if (keepId && p.id === keepId) {
-      return { ...p, isTodaysPick: true };
+    if (p.id === targetId) {
+      return order
+        ? { ...p, todaysPickOrder: order, isTodaysPick: true }
+        : { ...p, todaysPickOrder: undefined, isTodaysPick: false };
     }
-    if (p.isTodaysPick) {
-      if (kept < 3) {
-        kept += 1;
-        return p;
-      }
-      return { ...p, isTodaysPick: false };
+    if (order && p.todaysPickOrder === order) {
+      return { ...p, todaysPickOrder: undefined, isTodaysPick: false };
     }
     return p;
   });
+}
+
+function enforceMaxTodaysPicks(list: Product[], keepId?: string): Product[] {
+  const pinnedIds = list
+    .filter((p) => p.isTodaysPick || Boolean(p.todaysPickOrder))
+    .map((p) => p.id);
+  if (pinnedIds.length <= 3) return list;
+  const keepSet = new Set<string>();
+  if (keepId && pinnedIds.includes(keepId)) {
+    keepSet.add(keepId);
+  }
+  for (const p of list) {
+    if (keepSet.size >= 3) break;
+    if (p.todaysPickOrder) keepSet.add(p.id);
+  }
+  for (const pid of pinnedIds) {
+    if (keepSet.size >= 3) break;
+    keepSet.add(pid);
+  }
+  return list.map((p) =>
+    (p.isTodaysPick || p.todaysPickOrder) && !keepSet.has(p.id)
+      ? { ...p, isTodaysPick: false, todaysPickOrder: undefined }
+      : p
+  );
+}
+
+export async function updateLocalTodaysPickPosition(
+  id: string,
+  order: 1 | 2 | 3 | null
+): Promise<Product[]> {
+  const { products: stored } = await readCurrentStoredCatalog();
+  const current = stored !== null ? stored : await loadLocalCatalog();
+  const next = enforceMaxTodaysPicks(setTodaysPickPosition(current, id, order), order ? id : undefined);
+  await saveLocalCatalog(next);
+  return next;
 }
 
 export async function createLocalProduct(input: ProductSaveInput): Promise<Product[]> {
@@ -2668,7 +2839,12 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
   const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
   const now = new Date().toISOString();
   const isProductOfTheDay = Boolean(input.isProductOfTheDay);
-  const isTodaysPick = Boolean(input.isTodaysPick);
+  const explicitOrder = normalizeTodaysPickOrder(input.todaysPickOrder);
+  const isTodaysPick = Boolean(input.isTodaysPick) || Boolean(explicitOrder);
+  const normalizedCode =
+    input.code !== undefined
+      ? normalizeProductCode(input.code)
+      : inferInitialProductCode({ nameEn: input.nameEn });
 
   const baseProducts = isProductOfTheDay
     ? current.map((p) => ({ ...p, isProductOfTheDay: false }))
@@ -2719,6 +2895,7 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
         : undefined,
     rating: Number(rating.toFixed(1)),
     reviewCount,
+    code: normalizedCode || undefined,
     searchKeywords:
       typeof input.searchKeywords === 'string' ? input.searchKeywords.trim() : undefined,
     lastPriceChecked:
@@ -2741,11 +2918,15 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
     isWeeklyTrend: Boolean(input.isWeeklyTrend),
     isEditorsChoice: Boolean(input.isEditorsChoice),
     isTodaysPick,
+    todaysPickOrder: explicitOrder,
     createdAt: now,
     updatedAt: now,
   };
 
   let next = [newProduct, ...baseProducts];
+  if (explicitOrder) {
+    next = setTodaysPickPosition(next, newProduct.id, explicitOrder);
+  }
   if (isTodaysPick) {
     next = enforceMaxTodaysPicks(next, newProduct.id);
   }
@@ -2769,8 +2950,16 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
   const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
   const isProductOfTheDay =
     input.isProductOfTheDay !== undefined ? Boolean(input.isProductOfTheDay) : existing.isProductOfTheDay;
+  const nextOrder =
+    input.todaysPickOrder !== undefined
+      ? normalizeTodaysPickOrder(input.todaysPickOrder)
+      : existing.todaysPickOrder;
   const isTodaysPick =
-    input.isTodaysPick !== undefined ? Boolean(input.isTodaysPick) : Boolean(existing.isTodaysPick);
+    input.todaysPickOrder !== undefined
+      ? Boolean(nextOrder) || Boolean(input.isTodaysPick)
+      : input.isTodaysPick !== undefined
+        ? Boolean(input.isTodaysPick)
+        : Boolean(existing.isTodaysPick);
 
   const baseProducts = isProductOfTheDay
     ? current.map((p) => (p.id === id ? p : { ...p, isProductOfTheDay: false }))
@@ -2828,6 +3017,10 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
           ? Math.round(parsedUpdatedReviewCount)
           : 0
         : existing.reviewCount,
+    code:
+      input.code !== undefined
+        ? normalizeProductCode(input.code) || undefined
+        : existing.code,
     searchKeywords:
       input.searchKeywords !== undefined
         ? input.searchKeywords.trim() || undefined
@@ -2875,11 +3068,18 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
     isEditorsChoice:
       input.isEditorsChoice !== undefined ? Boolean(input.isEditorsChoice) : existing.isEditorsChoice,
     isTodaysPick,
+    todaysPickOrder: isTodaysPick ? nextOrder : undefined,
     updatedAt: new Date().toISOString(),
   };
 
   baseProducts[idx] = updated;
-  const finalProducts = isTodaysPick ? enforceMaxTodaysPicks(baseProducts, updated.id) : baseProducts;
+  const orderedProducts =
+    isTodaysPick && nextOrder
+      ? setTodaysPickPosition(baseProducts, updated.id, nextOrder)
+      : baseProducts;
+  const finalProducts = isTodaysPick
+    ? enforceMaxTodaysPicks(orderedProducts, updated.id)
+    : orderedProducts;
   await saveLocalCatalog(finalProducts);
   return finalProducts;
 }
@@ -4461,7 +4661,7 @@ export function HeroSpotlight({
                       {item.reviewCount > 0 && (
                         <>
                           <span className="text-[#10B981] font-bold tabular-nums">
-                            {item.rating.toFixed(1)} ★
+                            {item.rating.toFixed(1)} ★ ({item.reviewCount.toLocaleString()})
                           </span>
                           <span aria-hidden="true">·</span>
                         </>
@@ -4635,7 +4835,7 @@ export function ProductCard({
             {product.reviewCount > 0 && (
               <>
                 <span className="text-[#10B981] font-bold tabular-nums">
-                  {product.rating.toFixed(1)} ★
+                  {product.rating.toFixed(1)} ★ ({product.reviewCount.toLocaleString()})
                 </span>
                 <span aria-hidden="true">·</span>
               </>
@@ -5356,12 +5556,14 @@ interface DealConciergeSectionProps {
   lang: Language;
   currency: Currency;
   fulfilledRequests: PublicFulfilledRequest[];
+  activeStores?: StoreName[];
 }
 
 export function DealConciergeSection({
   lang,
   currency,
   fulfilledRequests,
+  activeStores = [],
 }: DealConciergeSectionProps) {
   const t = COPY[lang];
   const [name, setName] = useState('');
@@ -5455,17 +5657,20 @@ export function DealConciergeSection({
             <p className="text-sm sm:text-[15px] text-white/95 leading-relaxed">
               {t.conciergeSubtitle}
             </p>
-            <div className="pt-2 flex flex-wrap items-center gap-3 text-xs font-semibold text-[#E5C158]">
-              <span>Amazon</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>eBay</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>AliExpress</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>Temu</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>Walmart</span>
-            </div>
+            {activeStores.length > 0 && (
+              <div className="pt-2 flex flex-wrap items-center gap-3 text-xs font-semibold text-[#E5C158]">
+                {activeStores.map((storeName, idx) => (
+                  <Fragment key={storeName}>
+                    {idx > 0 && (
+                      <span className="text-slate-500" aria-hidden="true">
+                        ·
+                      </span>
+                    )}
+                    <span>{storeName}</span>
+                  </Fragment>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Registration & Request Form */}
@@ -5823,6 +6028,7 @@ interface ProductFormState {
   originalPriceUsd: string;
   rating: string;
   reviewCount: string;
+  code: string;
   searchKeywords: string;
   lastPriceChecked: string;
   imageUrl: string;
@@ -5848,6 +6054,7 @@ interface ProductFormState {
   isWeeklyTrend: boolean;
   isEditorsChoice: boolean;
   isTodaysPick: boolean;
+  todaysPickOrder: '' | '1' | '2' | '3';
 }
 
 function createEmptyForm(): ProductFormState {
@@ -5858,6 +6065,7 @@ function createEmptyForm(): ProductFormState {
     originalPriceUsd: '',
     rating: '4.9',
     reviewCount: '0',
+    code: '',
     searchKeywords: '',
     lastPriceChecked: DEFAULT_LAST_PRICE_CHECKED,
     imageUrl: '',
@@ -5883,6 +6091,7 @@ function createEmptyForm(): ProductFormState {
     isWeeklyTrend: false,
     isEditorsChoice: true,
     isTodaysPick: false,
+    todaysPickOrder: '',
   };
 }
 
@@ -6205,6 +6414,7 @@ export function AdminModal({
         Number.isFinite(parsedReviewCount) && parsedReviewCount > 0
           ? Math.round(parsedReviewCount)
           : 0,
+      code: form.code.trim(),
       searchKeywords: form.searchKeywords.trim() || undefined,
       lastPriceChecked: form.lastPriceChecked.trim() || DEFAULT_LAST_PRICE_CHECKED,
       imageUrl: form.imageUrl,
@@ -6231,7 +6441,10 @@ export function AdminModal({
       isProductOfTheDay: form.isProductOfTheDay,
       isWeeklyTrend: form.isWeeklyTrend,
       isEditorsChoice: form.isEditorsChoice,
-      isTodaysPick: form.isTodaysPick,
+      isTodaysPick: Boolean(form.todaysPickOrder) || form.isTodaysPick,
+      todaysPickOrder: form.todaysPickOrder
+        ? (Number(form.todaysPickOrder) as 1 | 2 | 3)
+        : null,
     };
 
     try {
@@ -6500,6 +6713,16 @@ export function AdminModal({
     }
   };
 
+  const handleSetTodaysPickOrder = async (productId: string, order: 1 | 2 | 3 | null) => {
+    if (!token) return;
+    try {
+      const nextProducts = await updateLocalTodaysPickPosition(productId, order);
+      onCatalogUpdated(nextProducts);
+    } catch {
+      // ignore
+    }
+  };
+
   const handleDeleteProduct = async (id: string) => {
     if (!token) return;
     try {
@@ -6644,6 +6867,7 @@ export function AdminModal({
       originalPriceUsd: product.originalPriceUsd ? String(product.originalPriceUsd) : '',
       rating: String(product.rating),
       reviewCount: String(product.reviewCount ?? 0),
+      code: product.code || '',
       searchKeywords: product.searchKeywords || '',
       lastPriceChecked: getLastPriceChecked(product),
       imageUrl: product.imageUrl,
@@ -6668,7 +6892,13 @@ export function AdminModal({
       isProductOfTheDay: product.isProductOfTheDay,
       isWeeklyTrend: product.isWeeklyTrend,
       isEditorsChoice: product.isEditorsChoice,
-      isTodaysPick: Boolean(product.isTodaysPick),
+      isTodaysPick: Boolean(product.isTodaysPick) || Boolean(product.todaysPickOrder),
+      todaysPickOrder:
+        product.todaysPickOrder === 1 ||
+        product.todaysPickOrder === 2 ||
+        product.todaysPickOrder === 3
+          ? (String(product.todaysPickOrder) as '1' | '2' | '3')
+          : '',
     });
     setFormFeedback(null);
     setTab('form');
@@ -7308,8 +7538,8 @@ export function AdminModal({
                     </div>
                   </div>
 
-                  {/* Review Count, Last Price Checked & Short Search Code / Keywords */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {/* Review Count, Last Price Checked, Exact Code & Extra Keywords */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div>
                       <label className="block text-xs font-semibold text-[#E5C158] mb-1">
                         {lang === 'ar'
@@ -7339,16 +7569,31 @@ export function AdminModal({
                       />
                     </div>
                     <div>
+                      <label className="block text-xs font-semibold text-[#FACC15] mb-1">
+                        {lang === 'ar' ? 'كود البحث المباشر (Code)' : 'Exact Search Code (Optional)'}
+                      </label>
+                      <input
+                        type="text"
+                        value={form.code}
+                        onChange={(e) =>
+                          setForm({ ...form, code: e.target.value.toUpperCase() })
+                        }
+                        placeholder="e.g. VACUUM01, NECK01, SCALE01"
+                        dir="ltr"
+                        className="w-full h-10 px-3 text-sm font-mono bg-[#070E22] text-[#FACC15] border border-[#FACC15]/40 rounded-lg"
+                      />
+                    </div>
+                    <div>
                       <label className="block text-xs font-semibold text-[#E5C158] mb-1">
                         {lang === 'ar'
-                          ? 'كود البحث / كلمات مفتاحية (اختياري)'
-                          : 'Search Code / Keywords (Optional)'}
+                          ? 'كلمات مفتاحية إضافية (اختياري)'
+                          : 'Extra Keywords (Optional)'}
                       </label>
                       <input
                         type="text"
                         value={form.searchKeywords}
                         onChange={(e) => setForm({ ...form, searchKeywords: e.target.value })}
-                        placeholder="e.g. VACUUM01, NECK01, SCALE01"
+                        placeholder="cordless stick vacuum, cordless..."
                         className="w-full h-10 px-3 text-sm bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg"
                       />
                     </div>
@@ -7734,15 +7979,28 @@ export function AdminModal({
                       <Zap className="w-3.5 h-3.5 text-[#EF4444]" />
                       <span>{t.showInTrendingLabel}</span>
                     </label>
-                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#FACC15] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={form.isTodaysPick}
-                        onChange={(e) => setForm({ ...form, isTodaysPick: e.target.checked })}
-                        className="w-4 h-4 accent-[#FACC15]"
-                      />
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#FACC15]">
                       <Sparkles className="w-3.5 h-3.5 text-[#FACC15]" />
-                      <span>{t.pinToTodaysPicksLabel}</span>
+                      <span>
+                        {lang === 'ar' ? 'ترتيب مختارات اليوم:' : "Today's Picks Position:"}
+                      </span>
+                      <select
+                        value={form.todaysPickOrder}
+                        onChange={(e) => {
+                          const val = e.target.value as '' | '1' | '2' | '3';
+                          setForm({
+                            ...form,
+                            todaysPickOrder: val,
+                            isTodaysPick: val !== '',
+                          });
+                        }}
+                        className="h-8 px-2 text-xs font-bold bg-[#070E22] text-[#FACC15] border border-[#D4AF37]/40 rounded-lg cursor-pointer"
+                      >
+                        <option value="">{lang === 'ar' ? 'غير مثبت' : 'Not Pinned'}</option>
+                        <option value="1">{lang === 'ar' ? 'المركز #1' : 'Position #1'}</option>
+                        <option value="2">{lang === 'ar' ? 'المركز #2' : 'Position #2'}</option>
+                        <option value="3">{lang === 'ar' ? 'المركز #3' : 'Position #3'}</option>
+                      </select>
                     </label>
                     <label className="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
                       <input
@@ -7880,6 +8138,68 @@ export function AdminModal({
                     )}
                   </div>
 
+                  {products.length > 0 && (
+                    <div className="p-4 rounded-xl border border-[#FACC15]/35 bg-[#070E22]/85 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#FACC15] inline-flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>
+                            {lang === 'ar'
+                              ? 'ترتيب عرض «مختارات اليوم» يدوياً (#1، #2، #3)'
+                              : "Manual Today's Picks Order (Positions #1, #2, #3)"}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        {([1, 2, 3] as const).map((slot) => {
+                          const assigned = products.find((p) => p.todaysPickOrder === slot);
+                          return (
+                            <div
+                              key={slot}
+                              className="p-2.5 rounded-lg bg-[#0F1938] border border-[#D4AF37]/25 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                                <span className="text-[#FACC15]">#{slot}</span>
+                                {assigned && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleSetTodaysPickOrder(assigned.id, null)}
+                                    className="text-slate-400 hover:text-[#EF4444] cursor-pointer"
+                                  >
+                                    {lang === 'ar' ? 'إزالة' : 'Clear'}
+                                  </button>
+                                )}
+                              </div>
+                              <select
+                                aria-label={`Today's Pick Position #${slot}`}
+                                value={assigned?.id || ''}
+                                onChange={(e) => {
+                                  const selectedId = e.target.value;
+                                  if (selectedId) {
+                                    void handleSetTodaysPickOrder(selectedId, slot);
+                                  } else if (assigned) {
+                                    void handleSetTodaysPickOrder(assigned.id, null);
+                                  }
+                                }}
+                                className="w-full h-9 px-2 text-xs bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg cursor-pointer"
+                              >
+                                <option value="">
+                                  {lang === 'ar' ? '— تلقائي / غير محدد —' : '— Auto / Unassigned —'}
+                                </option>
+                                {products.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.code ? `[${p.code}] ` : ''}
+                                    {lang === 'ar' ? p.nameAr : p.nameEn}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {products.length === 0 ? (
                     <div className="py-10 text-center border border-dashed border-[#D4AF37]/30 rounded-xl bg-[#070E22]/50">
                       <p className="text-sm font-semibold text-[#E5C158]">
@@ -7920,11 +8240,11 @@ export function AdminModal({
                                 {(product.storeOffers?.length || 1)}{' '}
                                 {lang === 'ar' ? 'متاجر' : 'stores'}
                               </span>
-                              {product.searchKeywords && (
+                              {product.code && (
                                 <>
                                   <span>·</span>
-                                  <span className="text-[11px] font-mono text-[#E5C158]">
-                                    {product.searchKeywords}
+                                  <span className="text-[11px] font-mono font-bold text-[#FACC15]">
+                                    {product.code}
                                   </span>
                                 </>
                               )}
@@ -7935,17 +8255,35 @@ export function AdminModal({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleQuickToggle(product, 'isTodaysPick')}
-                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
-                                product.isTodaysPick
-                                  ? 'bg-[#FACC15] text-[#070E22]'
-                                  : 'bg-[#0F1938] border border-slate-700 text-slate-300 hover:border-[#D4AF37]/40'
-                              }`}
-                            >
-                              {lang === 'ar' ? 'مختارات اليوم' : "Today's Pick"}
-                            </button>
+                            <div className="inline-flex items-center rounded-lg border border-slate-700 overflow-hidden bg-[#0F1938]">
+                              {([1, 2, 3] as const).map((slot) => {
+                                const isActiveSlot = product.todaysPickOrder === slot;
+                                return (
+                                  <button
+                                    key={slot}
+                                    type="button"
+                                    onClick={() =>
+                                      void handleSetTodaysPickOrder(
+                                        product.id,
+                                        isActiveSlot ? null : slot
+                                      )
+                                    }
+                                    title={
+                                      lang === 'ar'
+                                        ? `تعيين في مختارات اليوم #${slot}`
+                                        : `Assign to Today's Picks #${slot}`
+                                    }
+                                    className={`px-2 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                                      isActiveSlot
+                                        ? 'bg-[#FACC15] text-[#070E22]'
+                                        : 'text-slate-300 hover:text-[#FACC15]'
+                                    }`}
+                                  >
+                                    #{slot}
+                                  </button>
+                                );
+                              })}
+                            </div>
                             <button
                               type="button"
                               onClick={() => handleQuickToggle(product, 'isProductOfTheDay')}
@@ -9033,20 +9371,43 @@ export default function App() {
         ? products
         : products.filter((p) => p.category === activeCategory);
 
-    const sortNewest = (list: Product[]) =>
+    const sortByFeatured = (list: Product[]) =>
       list
         .map((item, idx) => ({
           item,
           idx,
-          ts: Date.parse(item.createdAt || item.updatedAt || '') || 0,
+          score:
+            (item.isProductOfTheDay ? 4 : 0) +
+            (item.isEditorsChoice ? 2 : 0) +
+            (item.isWeeklyTrend ? 1 : 0),
+          rating: item.rating || 0,
         }))
-        .sort((a, b) => b.ts - a.ts || a.idx - b.idx)
+        .sort((a, b) => b.score - a.score || b.rating - a.rating || a.idx - b.idx)
         .map((entry) => entry.item);
 
-    const pinned = sortNewest(pool.filter((p) => Boolean(p.isTodaysPick)));
-    const unpinned = sortNewest(pool.filter((p) => !p.isTodaysPick));
-    return [...pinned, ...unpinned].slice(0, 3);
+    const orderedSlots = pool
+      .filter((p) => p.todaysPickOrder === 1 || p.todaysPickOrder === 2 || p.todaysPickOrder === 3)
+      .sort((a, b) => (a.todaysPickOrder || 99) - (b.todaysPickOrder || 99));
+
+    const legacyPinned = sortByFeatured(
+      pool.filter((p) => Boolean(p.isTodaysPick) && !p.todaysPickOrder)
+    );
+
+    const nonExcludedFallback = sortByFeatured(
+      pool.filter(
+        (p) => !p.isTodaysPick && !p.todaysPickOrder && !isExcludedFromDefaultTodaysPicks(p)
+      )
+    );
+
+    const selected = [...orderedSlots, ...legacyPinned, ...nonExcludedFallback];
+    if (selected.length < 3) {
+      const seen = new Set(selected.map((p) => p.id));
+      selected.push(...pool.filter((p) => !seen.has(p.id)));
+    }
+    return selected.slice(0, 3);
   }, [products, activeCategory]);
+
+  const activeCatalogStores = useMemo(() => getActiveCatalogStores(products), [products]);
 
   const todaysPickIds = useMemo(
     () => new Set(todaysPicksProducts.map((p) => p.id)),
@@ -9403,7 +9764,7 @@ export default function App() {
                             </span>
                             {item.reviewCount > 0 && (
                               <span className="text-[#10B981] font-bold tabular-nums shrink-0">
-                                {item.rating.toFixed(1)} ★
+                                {item.rating.toFixed(1)} ★ ({item.reviewCount.toLocaleString()})
                               </span>
                             )}
                           </div>
@@ -9855,7 +10216,7 @@ export default function App() {
                             </span>
                             {item.reviewCount > 0 && (
                               <span className="text-[#10B981] font-bold tabular-nums shrink-0">
-                                {item.rating.toFixed(1)} ★
+                                {item.rating.toFixed(1)} ★ ({item.reviewCount.toLocaleString()})
                               </span>
                             )}
                           </div>
@@ -9963,17 +10324,20 @@ export default function App() {
                 * {t.editorsChoiceFootnote}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-[#FACC15] shrink-0">
-              <span>Amazon</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>eBay</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>AliExpress</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>Temu</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>Walmart</span>
-            </div>
+            {activeCatalogStores.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-[#FACC15] shrink-0">
+                {activeCatalogStores.map((storeName, idx) => (
+                  <Fragment key={storeName}>
+                    {idx > 0 && (
+                      <span className="text-slate-500" aria-hidden="true">
+                        ·
+                      </span>
+                    )}
+                    <span>{storeName}</span>
+                  </Fragment>
+                ))}
+              </div>
+            )}
           </div>
         </section>
 
@@ -9982,6 +10346,7 @@ export default function App() {
           lang={lang}
           currency={currency}
           fulfilledRequests={fulfilledRequests}
+          activeStores={activeCatalogStores}
         />
 
         {/* Section 5: VIP Smart Finds Newsletter Signup (Bottom of Homepage right above Footer) */}

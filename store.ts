@@ -64,6 +64,8 @@ export interface Product {
   isWeeklyTrend: boolean;
   isEditorsChoice: boolean;
   isTodaysPick?: boolean;
+  todaysPickOrder?: 1 | 2 | 3;
+  code?: string;
   searchKeywords?: string;
   lastPriceChecked?: string;
   createdAt: string;
