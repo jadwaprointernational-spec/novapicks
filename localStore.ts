@@ -4,6 +4,7 @@ import {
   type CategoryId,
   type CustomerRequest,
   type Language,
+  type LocalAnalyticsData,
   type Product,
   type PublicFulfilledRequest,
   type SiteSettings,
@@ -18,6 +19,7 @@ export const LS_WISHLIST_KEY = 'novapicks_wishlist';
 export const LS_SETTINGS_KEY = 'novapicks_site_settings';
 export const LS_REQUESTS_KEY = 'novapicks_customer_requests';
 export const LS_NEWSLETTER_KEY = 'novapicks_newsletter_subscribers';
+export const LS_ANALYTICS_KEY = 'novapicks_analytics_v1';
 export const LS_ADMIN_PASS_KEY = 'novapicks_admin_password_hash';
 export const LS_ADMIN_SESSION_KEY = 'novapicks_admin_session';
 
@@ -1312,6 +1314,130 @@ export async function submitToWeb3Forms(
       error: 'Network error. Please check your connection and try again.',
     };
   }
+}
+
+/* ---------------- Privacy-Friendly Local Analytics (Clicks & UTM Sources) ---------------- */
+
+function createEmptyAnalytics(): LocalAnalyticsData {
+  return {
+    totalOutboundClicks: 0,
+    totalDetailOpens: 0,
+    utmSources: {},
+    storeBreakdown: {},
+    products: {},
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function loadLocalAnalytics(): LocalAnalyticsData {
+  try {
+    const raw = localStorage.getItem(LS_ANALYTICS_KEY);
+    if (!raw) return createEmptyAnalytics();
+    const parsed = JSON.parse(raw) as Partial<LocalAnalyticsData>;
+    return {
+      totalOutboundClicks: Number(parsed.totalOutboundClicks) || 0,
+      totalDetailOpens: Number(parsed.totalDetailOpens) || 0,
+      utmSources:
+        parsed.utmSources && typeof parsed.utmSources === 'object' ? parsed.utmSources : {},
+      storeBreakdown:
+        parsed.storeBreakdown && typeof parsed.storeBreakdown === 'object'
+          ? parsed.storeBreakdown
+          : {},
+      products:
+        parsed.products && typeof parsed.products === 'object' ? parsed.products : {},
+      updatedAt:
+        typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    return createEmptyAnalytics();
+  }
+}
+
+function saveLocalAnalytics(data: LocalAnalyticsData): void {
+  try {
+    localStorage.setItem(LS_ANALYTICS_KEY, JSON.stringify(data));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function captureIncomingUtmSource(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawSource = params.get('utm_source')?.trim().toLowerCase();
+    if (!rawSource) return;
+
+    const cleanSource = rawSource.replace(/[^a-z0-9_-]/g, '').slice(0, 40);
+    if (!cleanSource) return;
+
+    const sessionKey = `novapicks_utm_recorded:${cleanSource}`;
+    if (window.sessionStorage.getItem(sessionKey) === '1') return;
+    window.sessionStorage.setItem(sessionKey, '1');
+
+    const data = loadLocalAnalytics();
+    data.utmSources[cleanSource] = (data.utmSources[cleanSource] || 0) + 1;
+    data.updatedAt = new Date().toISOString();
+    saveLocalAnalytics(data);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function recordLocalProductOpen(product: Product): void {
+  const data = loadLocalAnalytics();
+  const now = new Date().toISOString();
+  const existing = data.products[product.id] || {
+    productId: product.id,
+    nameEn: product.nameEn,
+    nameAr: product.nameAr,
+    detailOpens: 0,
+    outboundClicks: 0,
+    storeClicks: {},
+    lastEventAt: now,
+  };
+
+  existing.nameEn = product.nameEn;
+  existing.nameAr = product.nameAr;
+  existing.detailOpens += 1;
+  existing.lastEventAt = now;
+
+  data.totalDetailOpens += 1;
+  data.products[product.id] = existing;
+  data.updatedAt = now;
+  saveLocalAnalytics(data);
+}
+
+export function recordLocalOutboundClick(product: Product, storeName: StoreName): void {
+  const data = loadLocalAnalytics();
+  const now = new Date().toISOString();
+  const existing = data.products[product.id] || {
+    productId: product.id,
+    nameEn: product.nameEn,
+    nameAr: product.nameAr,
+    detailOpens: 0,
+    outboundClicks: 0,
+    storeClicks: {},
+    lastEventAt: now,
+  };
+
+  existing.nameEn = product.nameEn;
+  existing.nameAr = product.nameAr;
+  existing.outboundClicks += 1;
+  existing.storeClicks[storeName] = (existing.storeClicks[storeName] || 0) + 1;
+  existing.lastEventAt = now;
+
+  data.totalOutboundClicks += 1;
+  data.storeBreakdown[storeName] = (data.storeBreakdown[storeName] || 0) + 1;
+  data.products[product.id] = existing;
+  data.updatedAt = now;
+  saveLocalAnalytics(data);
+}
+
+export function resetLocalAnalytics(): LocalAnalyticsData {
+  const fresh = createEmptyAnalytics();
+  saveLocalAnalytics(fresh);
+  return fresh;
 }
 
 /* ---------------- Persistent Local Owner Auth ---------------- */

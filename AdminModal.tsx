@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  BarChart3,
   Check,
   Copy,
   Download,
@@ -11,7 +12,9 @@ import {
   Lock,
   LogOut,
   Mail,
+  MousePointerClick,
   Plus,
+  RefreshCw,
   Send,
   ShieldCheck,
   Sparkles,
@@ -27,6 +30,7 @@ import {
   type CategoryId,
   type CustomerRequest,
   type Language,
+  type LocalAnalyticsData,
   type NewsletterSubscriber,
   type Product,
   type PublicFulfilledRequest,
@@ -48,9 +52,11 @@ import {
   importLocalCatalogBackup,
   isLocalAdminConfigured,
   isLocalAdminUnlocked,
+  loadLocalAnalytics,
   loadLocalRequests,
   loadLocalSubscribers,
   lockLocalAdminSession,
+  resetLocalAnalytics,
   saveLocalSettings,
   setupLocalAdminPassword,
   updateLocalProduct,
@@ -68,7 +74,7 @@ interface AdminModalProps {
   onFulfilledUpdated: (fulfilled: PublicFulfilledRequest[]) => void;
 }
 
-type AdminTab = 'form' | 'manage' | 'requests' | 'newsletter' | 'seo';
+type AdminTab = 'form' | 'manage' | 'requests' | 'newsletter' | 'analytics' | 'seo';
 
 type StoreOfferDraftMap = Record<StoreName, { priceUsd: string; affiliateUrl: string }>;
 
@@ -220,6 +226,9 @@ export function AdminModal({
   const [sitemapCopied, setSitemapCopied] = useState(false);
   const [seoSavedMsg, setSeoSavedMsg] = useState('');
 
+  const [analyticsData, setAnalyticsData] = useState<LocalAnalyticsData>(() => loadLocalAnalytics());
+  const [confirmResetAnalytics, setConfirmResetAnalytics] = useState(false);
+
   useEffect(() => {
     setGscCode(settings.gscVerificationCode);
     setSiteUrl(settings.siteUrl);
@@ -324,6 +333,7 @@ export function AdminModal({
     if (open && token) {
       fetchAdminRequests();
       fetchAdminSubscribers();
+      setAnalyticsData(loadLocalAnalytics());
     }
   }, [open, token]);
 
@@ -1105,6 +1115,22 @@ export function AdminModal({
                 >
                   <Globe className="w-3.5 h-3.5" />
                   <span>{t.seoTab}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('analytics');
+                    setConfirmResetAnalytics(false);
+                    setAnalyticsData(loadLocalAnalytics());
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                    tab === 'analytics'
+                      ? 'bg-[#FACC15] text-[#070E22]'
+                      : 'bg-[#070E22] border border-[#D4AF37]/25 text-slate-200 hover:border-[#D4AF37]/60'
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>{t.analyticsTab}</span>
                 </button>
               </div>
 
@@ -2375,7 +2401,227 @@ export function AdminModal({
                 </div>
               )}
 
-              {/* TAB 5: Google Search Console & Sitemap Generator */}
+              {/* TAB 5: Privacy-Friendly Click & UTM Analytics (Local Browser Storage Only) */}
+              {tab === 'analytics' && (
+                <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                    <div>
+                      <h3 className="font-display text-base font-bold text-[#FACC15] flex items-center gap-2">
+                        <BarChart3 className="w-4 h-4 text-[#10B981]" />
+                        <span>{t.analyticsTab}</span>
+                      </h3>
+                      <p className="text-xs text-slate-300 mt-1">
+                        {lang === 'ar'
+                          ? 'يتم تتبع نقرات المتاجر وفتح تفاصيل المنتجات ومصادر الزيارات (UTM) محلياً في المتصفح فقط لحماية خصوصية الزوار.'
+                          : 'Outbound store clicks, product detail opens, and incoming UTM sources (?utm_source=...) are stored locally in this browser only — zero third-party trackers.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAnalyticsData(loadLocalAnalytics());
+                          setConfirmResetAnalytics(false);
+                        }}
+                        className="h-9 px-3 inline-flex items-center gap-1.5 bg-[#0F1938] hover:bg-slate-800 border border-[#D4AF37]/30 text-[#E5C158] text-xs font-semibold rounded-lg cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'تحديث' : 'Refresh'}</span>
+                      </button>
+
+                      {confirmResetAnalytics ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAnalyticsData(resetLocalAnalytics());
+                              setConfirmResetAnalytics(false);
+                            }}
+                            className="h-9 px-3 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg cursor-pointer"
+                          >
+                            {lang === 'ar' ? 'تأكيد المسح' : 'Confirm Reset'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmResetAnalytics(false)}
+                            className="h-9 px-3 bg-[#0F1938] border border-slate-600 text-slate-200 text-xs font-semibold rounded-lg cursor-pointer"
+                          >
+                            {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetAnalytics(true)}
+                          className="h-9 px-3 inline-flex items-center gap-1.5 bg-[#070E22] hover:bg-red-950/60 border border-red-500/35 text-red-300 text-xs font-semibold rounded-lg cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{lang === 'ar' ? 'تصفير الإحصائيات' : 'Reset Stats'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Summary KPI Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                      <p className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                        <MousePointerClick className="w-4 h-4 text-[#EF4444]" />
+                        <span>
+                          {lang === 'ar' ? 'إجمالي نقرات المتاجر' : 'Total Outbound Store Clicks'}
+                        </span>
+                      </p>
+                      <p className="mt-2 font-display text-3xl font-bold text-[#FACC15] tabular-nums">
+                        {analyticsData.totalOutboundClicks.toLocaleString()}
+                      </p>
+                    </div>
+
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                      <p className="text-xs font-medium text-slate-300">
+                        {lang === 'ar' ? 'مرات فتح تفاصيل المنتجات' : 'Product Detail Opens'}
+                      </p>
+                      <p className="mt-2 font-display text-3xl font-bold text-[#10B981] tabular-nums">
+                        {analyticsData.totalDetailOpens.toLocaleString()}
+                      </p>
+                    </div>
+
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                      <p className="text-xs font-medium text-slate-300">
+                        {lang === 'ar' ? 'إجمالي زيارات UTM المسجلة' : 'Tracked UTM Visits'}
+                      </p>
+                      <p className="mt-2 font-display text-3xl font-bold text-[#E5C158] tabular-nums">
+                        {Object.values(analyticsData.utmSources)
+                          .reduce((acc, val) => acc + val, 0)
+                          .toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Incoming UTM Sources & Store Breakdown */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/25 rounded-xl p-4 space-y-3">
+                      <h4 className="text-sm font-bold text-[#E5C158]">
+                        {lang === 'ar' ? 'مصادر الزيارات (UTM Sources)' : 'Incoming UTM Sources'}
+                      </h4>
+                      {Object.keys(analyticsData.utmSources).length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          {lang === 'ar'
+                            ? 'لم يتم رصد روابط UTM بعد (مثال: ?utm_source=instagram أو tiktok).'
+                            : 'No UTM source visits recorded yet (e.g. ?utm_source=instagram, tiktok, youtube, facebook).'}
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {Object.entries(analyticsData.utmSources)
+                            .sort((a, b) => b[1] - a[1])
+                            .map(([source, count]) => (
+                              <div
+                                key={source}
+                                className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[#0F1938]/80 border border-[#D4AF37]/15 text-xs"
+                              >
+                                <span className="font-mono font-semibold text-white">{source}</span>
+                                <span className="font-bold text-[#FACC15] tabular-nums">
+                                  {count.toLocaleString()}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/25 rounded-xl p-4 space-y-3">
+                      <h4 className="text-sm font-bold text-[#E5C158]">
+                        {lang === 'ar' ? 'نقرات المتاجر حسب المنصة' : 'Outbound Clicks by Store'}
+                      </h4>
+                      {Object.keys(analyticsData.storeBreakdown).length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          {lang === 'ar'
+                            ? 'لم يتم تسجيل نقرات على أزرار المتاجر حتى الآن.'
+                            : 'No outbound store clicks recorded yet.'}
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {Object.entries(analyticsData.storeBreakdown)
+                            .sort((a, b) => Number(b[1] || 0) - Number(a[1] || 0))
+                            .map(([storeName, count]) => (
+                              <div
+                                key={storeName}
+                                className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[#0F1938]/80 border border-[#D4AF37]/15 text-xs"
+                              >
+                                <span className="font-semibold text-[#10B981]">{storeName}</span>
+                                <span className="font-bold text-[#FACC15] tabular-nums">
+                                  {Number(count || 0).toLocaleString()}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Top-Clicked Products Table */}
+                  <div className="bg-[#070E22]/85 border border-[#D4AF37]/25 rounded-xl p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-sm font-bold text-[#E5C158]">
+                        {lang === 'ar' ? 'المنتجات الأكثر تفاعلاً ونقراً' : 'Top-Clicked Products'}
+                      </h4>
+                      <span className="text-[11px] text-slate-400">
+                        {lang === 'ar' ? 'آخر تحديث:' : 'Last updated:'}{' '}
+                        {new Date(analyticsData.updatedAt).toLocaleString()}
+                      </span>
+                    </div>
+
+                    {Object.keys(analyticsData.products).length === 0 ? (
+                      <p className="text-xs text-slate-400">
+                        {lang === 'ar'
+                          ? 'ستظهر هنا المنتجات الأكثر نقراً فور تفاعل الزوار مع بطاقات المنتجات.'
+                          : 'Top-clicked products will appear here as visitors open details or click store buttons.'}
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs text-start border-collapse">
+                          <thead>
+                            <tr className="border-b border-[#D4AF37]/20 text-slate-300">
+                              <th className="py-2 px-2 text-start font-semibold">
+                                {lang === 'ar' ? 'المنتج' : 'Product'}
+                              </th>
+                              <th className="py-2 px-2 text-end font-semibold">
+                                {lang === 'ar' ? 'نقرات الشراء' : 'Store Clicks'}
+                              </th>
+                              <th className="py-2 px-2 text-end font-semibold">
+                                {lang === 'ar' ? 'فتح التفاصيل' : 'Detail Opens'}
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/80">
+                            {Object.values(analyticsData.products)
+                              .sort(
+                                (a, b) =>
+                                  b.outboundClicks - a.outboundClicks ||
+                                  b.detailOpens - a.detailOpens
+                              )
+                              .slice(0, 15)
+                              .map((entry) => (
+                                <tr key={entry.productId} className="hover:bg-[#0F1938]/60">
+                                  <td className="py-2.5 px-2 font-medium text-white">
+                                    {lang === 'ar' ? entry.nameAr || entry.nameEn : entry.nameEn}
+                                  </td>
+                                  <td className="py-2.5 px-2 text-end font-bold text-[#FACC15] tabular-nums">
+                                    {entry.outboundClicks.toLocaleString()}
+                                  </td>
+                                  <td className="py-2.5 px-2 text-end font-semibold text-[#10B981] tabular-nums">
+                                    {entry.detailOpens.toLocaleString()}
+                                  </td>
+                                </tr>
+                              ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 6: Google Search Console & Sitemap Generator */}
               {tab === 'seo' && (
                 <div className="space-y-6">
                   <form onSubmit={handleSaveSeoSettings} className="space-y-4">

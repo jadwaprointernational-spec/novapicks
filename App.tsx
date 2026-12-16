@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent 
 import { GoogleGenAI } from '@google/genai';
 import {
   ArrowUpRight,
+  BarChart3,
   Bookmark,
   Check,
   CheckCircle2,
@@ -25,8 +26,10 @@ import {
   Mail,
   MessageCircle,
   Minus,
+  MousePointerClick,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Settings,
@@ -156,6 +159,25 @@ export interface SiteSettings {
   gscVerificationCode: string;
   siteUrl: string;
   dealEndsAt: string;
+}
+
+export interface ProductAnalyticsEntry {
+  productId: string;
+  slug: string;
+  nameEn: string;
+  nameAr: string;
+  outboundClicks: number;
+  detailOpens: number;
+  lastActivityAt: string;
+}
+
+export interface LocalAnalyticsData {
+  totalOutboundClicks: number;
+  totalProductOpens: number;
+  utmSources: Record<string, number>;
+  storeClicks: Record<string, number>;
+  products: Record<string, ProductAnalyticsEntry>;
+  updatedAt: string;
 }
 
 export interface CategoryMeta {
@@ -303,7 +325,11 @@ export const COPY: Record<
     editorialTitle: string;
     editorialBody: string;
     aboutUs: string;
+    contactUs: string;
+    contactBody: string;
     privacyPolicy: string;
+    shippingPolicy: string;
+    shippingPolicyBody: string;
     disclosureTitle: string;
     disclosureBody: string;
     aboutBody: string;
@@ -321,6 +347,7 @@ export const COPY: Record<
     addProductTab: string;
     manageProductsTab: string;
     requestsTab: string;
+    analyticsTab: string;
     seoTab: string;
     logout: string;
     close: string;
@@ -460,15 +487,21 @@ export const COPY: Record<
     editorialTitle: 'Independently curated picks with honest product breakdowns',
     editorialBody:
       'We pick and explain products so you can decide faster. Each recommendation links to major retail marketplaces such as Amazon, eBay, AliExpress, Temu, and Walmart—prices and discounts change often, so always verify the current price on the merchant’s page before buying.',
-    aboutUs: 'About Us',
+    aboutUs: 'About NovaPicks',
+    contactUs: 'Contact',
+    contactBody:
+      'Have a product suggestion, broken link report, or question about one of our picks? Use the "Request Any Product" form near the bottom of the homepage or reach our team directly by email at support@novapicks.store. NovaPicks is an independent curation guide—if you need support with an existing order, delivery tracking, or return, please contact the merchant store where you completed your checkout.',
     privacyPolicy: 'Privacy Policy',
+    shippingPolicy: 'Shipping & Returns',
+    shippingPolicyBody:
+      'NovaPicks does not sell, pack, or ship products directly, and we never process payments. All orders, shipping timelines, delivery fees, warranties, and return/refund policies are handled exclusively by the respective merchant store (such as Amazon, eBay, AliExpress, Temu, or Walmart) where you place your order. Please verify the current price, shipping estimate, and return terms on the merchant store page before checking out.',
     disclosureTitle: 'Affiliate Disclosure',
     disclosureBody:
-      'NovaPicks is reader-supported. When you buy through links on our site, we may earn an affiliate commission at no extra cost to you. Listed prices reflect the amount observed at the time of listing and may change on the merchant’s page.',
+      'NovaPicks is reader-supported. When you buy through links on our site, we may earn an affiliate commission at no extra cost to you. NovaPicks curates smart home & wellness finds with honest pros and cons and does not sell products directly—all orders, shipping, and returns are handled by the respective merchant stores.',
     aboutBody:
-      'NovaPicks is an independent product curation and buyer-guide hub dedicated to saving shoppers hours of research. We pick and explain smart home hardware, kitchen tools, travel gear, mobile tech, and pet essentials—highlighting pros, potential drawbacks, setup tips, and merchant links so you can decide faster.',
+      'NovaPicks is an independent curation and product-research guide focused on smart home & wellness finds, complete with honest pros, potential drawbacks, and setup notes so you can decide faster. NovaPicks does not sell products directly; orders, payments, shipping, and returns are handled directly by the respective merchant stores (such as Amazon, eBay, AliExpress, Temu, and Walmart).',
     privacyBody:
-      'NovaPicks respects your privacy. Your Wishlist favorites and language/currency preferences remain stored locally on your device. Outbound store links carry standard affiliate referral parameters to partner retail marketplaces (Amazon, eBay, AliExpress, Temu, Walmart). We do not sell personal data to third parties.',
+      'NovaPicks respects your privacy. Your Wishlist favorites, language/currency preferences, and lightweight click/UTM stats remain stored locally in your browser. If you submit the product request or newsletter form, only the details you type are sent via Web3Forms to fulfill your request. We do not sell or share personal data with third parties.',
     copyright: '© 2026 NovaPicks. Curated Smart Picks & Honest Product Guides.',
     adminTitle: 'Owner Store Console',
     adminSetupTitle: 'Claim Owner Password',
@@ -483,6 +516,7 @@ export const COPY: Record<
     addProductTab: 'Add Product',
     manageProductsTab: 'Catalog',
     requestsTab: 'Customer Requests',
+    analyticsTab: 'Click & Traffic Analytics',
     seoTab: 'SEO & Sitemap',
     logout: 'Lock',
     close: 'Close',
@@ -626,15 +660,21 @@ export const COPY: Record<
     editorialTitle: 'منتجات مختارة بعناية مع شروحات شفافة لمساعدتك على القرار',
     editorialBody:
       'ننتقي المنتجات ونشرح مزاياها وعيوبها لتقرر بسرعة عبر متاجر مثل Amazon و eBay و AliExpress و Temu و Walmart. الأسعار والخصومات تتغير باستمرار، فتحقق دائماً من السعر الحالي في صفحة التاجر قبل الشراء.',
-    aboutUs: 'من نحن',
+    aboutUs: 'عن نوفا بيكس',
+    contactUs: 'تواصل معنا',
+    contactBody:
+      'هل لديك اقتراح لمنتج أو ملاحظة حول أحد الروابط؟ يمكنك استخدام نموذج «اطلب أي منتج» أسفل الصفحة الرئيسية أو مراسلتنا عبر البريد الإلكتروني support@novapicks.store. نوفا بيكس منصة ترشيح ومراجعات مستقلة ولا تبيع مباشرة؛ لمتابعة الطلبات أو الشحن أو الاسترجاع يرجى التواصل مع المتجر الذي أتممت الشراء منه.',
     privacyPolicy: 'سياسة الخصوصية',
-    disclosureTitle: 'إفصاح التسويق بالعمولة',
+    shippingPolicy: 'الشحن والاسترجاع',
+    shippingPolicyBody:
+      'منصة نوفا بيكس لا تبيع المنتجات مباشرة ولا تعالج المدفوعات ولا تقوم بالشحن. تتم جميع الطلبات وعمليات الدفع والتوصيل والضمان والاسترجاع مباشرة عبر المتاجر المعنية (مثل Amazon و eBay و AliExpress و Temu و Walmart). يرجى مراجعة السعر وتكلفة الشحن وسياسة الإرجاع في صفحة التاجر قبل الشراء.',
+    disclosureTitle: 'إفصاح الشراكة',
     disclosureBody:
-      'منصة نوفا بيكس مدعومة من القرّاء. عند شرائك عبر الروابط الموجودة في موقعنا، قد نحصل على عمولة تسويق بالعمولة دون أي تكلفة إضافية عليك. الأسعار المعروضة تعكس آخر فحص وقد تتغير في صفحة المتجر.',
+      'منصة نوفا بيكس مدعومة من القرّاء. عند شرائك عبر الروابط في موقعنا، قد نحصل على عمولة دون أي تكلفة إضافية عليك. نوفا بيكس تنتقي منتجات المنزل الذكي والعناية مع عرض المزايا والعيوب ولا تبيع مباشرة؛ الطلبات والشحن والاسترجاع تتم عبر المتاجر المختصة.',
     aboutBody:
-      'نوفا بيكس منصة مستقلة لانتقاء المنتجات وشرح مزاياها وعيوبها بوضوح لتوفير وقت البحث على المتسوقين، مع توفير روابط مباشرة لمتاجر التجزئة العالمية لتتحقق من السعر الحالي بنفسك قبل الشراء.',
+      'نوفا بيكس منصة مستقلة لانتقاء منتجات المنزل الذكي والعناية الشخصية، نعرض فيها المزايا والعيوب بصدق مع خطوات التشغيل لتقرر بسرعة. نوفا بيكس لا تبيع المنتجات مباشرة؛ تتم جميع الطلبات والشحن والاسترجاع مباشرة عبر المتاجر الشريكة.',
     privacyBody:
-      'تحترم منصة نوفا بيكس خصوصيتك؛ يتم حفظ قائمة المفضلة وتفضيلات اللغة والعملة محلياً على جهازك فقط. روابط الشراء توجهك لمتاجر البيع الفردي العالمية الشريكة مع معرف الإحالة دون بيع أو مشاركة أي بيانات شخصية.',
+      'تحترم نوفا بيكس خصوصيتك؛ يتم حفظ قائمة المفضلة وتفضيلات اللغة والعملة وإحصائيات النقرات ومصادر الزيارات محلياً في متصفحك فقط، ولا نبيع أو نشارك أي بيانات شخصية مع جهات خارجية.',
     copyright: '© 2026 نوفا بيكس — NovaPicks. منتجات مختارة وشروحات صادقة.',
     adminTitle: 'لوحة تحكم المالك السرية',
     adminSetupTitle: 'إعداد كلمة مرور المالك',
@@ -649,6 +689,7 @@ export const COPY: Record<
     addProductTab: 'إضافة منتج',
     manageProductsTab: 'إدارة المنتجات',
     requestsTab: '📩 طلبات الزوار',
+    analyticsTab: 'إحصائيات النقرات والزيارات',
     seoTab: 'الـ SEO وخريطة الموقع',
     logout: 'قفل',
     close: 'إغلاق',
@@ -3254,6 +3295,123 @@ export async function submitToWeb3Forms(
   }
 }
 
+const LS_ANALYTICS_KEY = 'novapicks_analytics_v1';
+
+function createEmptyAnalyticsData(): LocalAnalyticsData {
+  return {
+    totalOutboundClicks: 0,
+    totalProductOpens: 0,
+    utmSources: {},
+    storeClicks: {},
+    products: {},
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function loadLocalAnalytics(): LocalAnalyticsData {
+  try {
+    const raw = localStorage.getItem(LS_ANALYTICS_KEY);
+    if (!raw) return createEmptyAnalyticsData();
+    const parsed = JSON.parse(raw) as Partial<LocalAnalyticsData>;
+    return {
+      totalOutboundClicks:
+        typeof parsed.totalOutboundClicks === 'number' ? parsed.totalOutboundClicks : 0,
+      totalProductOpens:
+        typeof parsed.totalProductOpens === 'number' ? parsed.totalProductOpens : 0,
+      utmSources:
+        parsed.utmSources && typeof parsed.utmSources === 'object' ? parsed.utmSources : {},
+      storeClicks:
+        parsed.storeClicks && typeof parsed.storeClicks === 'object' ? parsed.storeClicks : {},
+      products:
+        parsed.products && typeof parsed.products === 'object' ? parsed.products : {},
+      updatedAt:
+        typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    return createEmptyAnalyticsData();
+  }
+}
+
+function saveLocalAnalytics(data: LocalAnalyticsData): void {
+  try {
+    localStorage.setItem(
+      LS_ANALYTICS_KEY,
+      JSON.stringify({
+        ...data,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function captureIncomingUtmSource(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawSource = params.get('utm_source')?.trim().toLowerCase();
+    if (!rawSource) return;
+
+    const sessionKey = `novapicks_utm_seen_${rawSource}`;
+    if (window.sessionStorage?.getItem(sessionKey) === '1') return;
+
+    const data = loadLocalAnalytics();
+    data.utmSources[rawSource] = (data.utmSources[rawSource] || 0) + 1;
+    saveLocalAnalytics(data);
+    window.sessionStorage?.setItem(sessionKey, '1');
+  } catch {
+    // ignore URL or storage errors
+  }
+}
+
+export function recordLocalProductOpen(product: Product): void {
+  try {
+    const data = loadLocalAnalytics();
+    data.totalProductOpens += 1;
+    const existing = data.products[product.id];
+    data.products[product.id] = {
+      productId: product.id,
+      slug: product.slug,
+      nameEn: product.nameEn,
+      nameAr: product.nameAr,
+      outboundClicks: existing?.outboundClicks || 0,
+      detailOpens: (existing?.detailOpens || 0) + 1,
+      lastActivityAt: new Date().toISOString(),
+    };
+    saveLocalAnalytics(data);
+  } catch {
+    // ignore
+  }
+}
+
+export function recordLocalOutboundClick(product: Product, storeName: StoreName): void {
+  try {
+    const data = loadLocalAnalytics();
+    data.totalOutboundClicks += 1;
+    data.storeClicks[storeName] = (data.storeClicks[storeName] || 0) + 1;
+    const existing = data.products[product.id];
+    data.products[product.id] = {
+      productId: product.id,
+      slug: product.slug,
+      nameEn: product.nameEn,
+      nameAr: product.nameAr,
+      outboundClicks: (existing?.outboundClicks || 0) + 1,
+      detailOpens: existing?.detailOpens || 0,
+      lastActivityAt: new Date().toISOString(),
+    };
+    saveLocalAnalytics(data);
+  } catch {
+    // ignore
+  }
+}
+
+export function resetLocalAnalytics(): LocalAnalyticsData {
+  const empty = createEmptyAnalyticsData();
+  saveLocalAnalytics(empty);
+  return empty;
+}
+
 function fallbackHashString(input: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
@@ -3536,6 +3694,62 @@ export function ProductIllustration({ illustrationKey, category, title }: Produc
           <circle cx="120" cy="108" r="11" stroke="#FACC15" strokeWidth="2.5" />
         </svg>
       )}
+    </div>
+  );
+}
+
+interface SmoothProductImageProps {
+  src: string;
+  alt: string;
+  className?: string;
+  loading?: 'lazy' | 'eager';
+  onError?: () => void;
+}
+
+export function SmoothProductImage({
+  src,
+  alt,
+  className = 'w-full h-full object-cover',
+  loading = 'lazy',
+  onError,
+}: SmoothProductImageProps) {
+  const [loaded, setLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoaded(true);
+    } else {
+      setLoaded(false);
+    }
+  }, [src]);
+
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-[#0B1533]">
+      {!loaded && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-br from-[#0B1533] via-[#172855] to-[#0B1533] animate-pulse flex items-center justify-center"
+        >
+          <div className="w-8 h-8 rounded-full border-2 border-[#D4AF37]/25 border-t-[#E5C158]/60 animate-spin" />
+        </div>
+      )}
+      <img
+        ref={imgRef}
+        src={src}
+        alt={alt}
+        loading={loading}
+        referrerPolicy="no-referrer"
+        onLoad={() => setLoaded(true)}
+        onError={() => {
+          setLoaded(true);
+          onError?.();
+        }}
+        className={`${className} transition-opacity duration-300 ${
+          loaded ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
     </div>
   );
 }
@@ -3929,10 +4143,10 @@ export function HeroSpotlight({
                   className="w-full h-full block cursor-pointer"
                   aria-label={lang === 'ar' ? productOfDay.nameAr : productOfDay.nameEn}
                 >
-                  <img
+                  <SmoothProductImage
                     src={productOfDay.imageUrl}
                     alt={lang === 'ar' ? productOfDay.nameAr : productOfDay.nameEn}
-                    referrerPolicy="no-referrer"
+                    loading="eager"
                     onError={() => setImgError(true)}
                     className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                   />
@@ -4074,6 +4288,7 @@ export function HeroSpotlight({
                           href={offer.affiliateUrl}
                           target="_blank"
                           rel="noopener noreferrer sponsored"
+                          onClick={() => recordLocalOutboundClick(productOfDay, offer.storeName)}
                           className="py-2 flex items-center justify-between gap-3 text-xs hover:bg-[#0F1938]/70 px-1.5 rounded transition-colors"
                         >
                           <div className="flex items-center gap-2">
@@ -4158,6 +4373,7 @@ export function HeroSpotlight({
                     href={bestOffer.affiliateUrl}
                     target="_blank"
                     rel="noopener noreferrer sponsored"
+                    onClick={() => recordLocalOutboundClick(productOfDay, bestOffer.storeName)}
                     className="flex-1 min-w-[180px] h-11 px-4 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] text-white text-sm font-bold rounded-lg shadow-sm transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                   >
                     <span>
@@ -4226,10 +4442,10 @@ export function HeroSpotlight({
                 >
                   <div className="w-16 h-16 rounded-lg overflow-hidden bg-[#070E22] shrink-0">
                     {item.imageUrl ? (
-                      <img
+                      <SmoothProductImage
                         src={item.imageUrl}
                         alt={itemTitle}
-                        referrerPolicy="no-referrer"
+                        loading="lazy"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
                     ) : (
@@ -4352,11 +4568,10 @@ export function ProductCard({
             className="w-full h-full block cursor-pointer"
             aria-label={title}
           >
-            <img
+            <SmoothProductImage
               src={product.imageUrl}
               alt={title}
               loading="lazy"
-              referrerPolicy="no-referrer"
               onError={() => setImgError(true)}
               className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
             />
@@ -4483,6 +4698,7 @@ export function ProductCard({
                       href={offer.affiliateUrl}
                       target="_blank"
                       rel="noopener noreferrer sponsored"
+                      onClick={() => recordLocalOutboundClick(product, offer.storeName)}
                       className="py-1.5 px-1.5 flex items-center justify-between gap-2 text-xs hover:bg-[#0F1938] rounded transition-colors"
                     >
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -4567,6 +4783,7 @@ export function ProductCard({
             href={bestOffer.affiliateUrl}
             target="_blank"
             rel="noopener noreferrer sponsored"
+            onClick={() => recordLocalOutboundClick(product, bestOffer.storeName)}
             className="w-full h-10 px-3 inline-flex items-center justify-center gap-1.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
           >
             <span className="truncate">
@@ -4751,10 +4968,10 @@ export function ProductDetailModal({
                     className="w-full h-full object-cover"
                   />
                 ) : product.imageUrl && !imgError ? (
-                  <img
+                  <SmoothProductImage
                     src={product.imageUrl}
                     alt={title}
-                    referrerPolicy="no-referrer"
+                    loading="eager"
                     onError={() => setImgError(true)}
                     className="w-full h-full object-cover"
                   />
@@ -4865,6 +5082,7 @@ export function ProductDetailModal({
                     href={bestOffer.affiliateUrl}
                     target="_blank"
                     rel="noopener noreferrer sponsored"
+                    onClick={() => recordLocalOutboundClick(product, bestOffer.storeName)}
                     className="h-11 px-5 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] text-white text-sm font-bold rounded-lg transition-colors whitespace-nowrap"
                   >
                     <span>
@@ -4948,6 +5166,7 @@ export function ProductDetailModal({
                         href={offer.affiliateUrl}
                         target="_blank"
                         rel="noopener noreferrer sponsored"
+                        onClick={() => recordLocalOutboundClick(product, offer.storeName)}
                         className={`h-9 px-4 inline-flex items-center gap-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
                           isPrimary
                             ? 'bg-[#EF4444] hover:bg-[#DC2626] text-white'
@@ -5116,6 +5335,7 @@ export function ProductDetailModal({
                   href={bestOffer.affiliateUrl}
                   target="_blank"
                   rel="noopener noreferrer sponsored"
+                  onClick={() => recordLocalOutboundClick(product, bestOffer.storeName)}
                   className="h-11 px-6 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] text-white text-sm font-bold rounded-lg transition-colors whitespace-nowrap"
                 >
                   <span>
@@ -5581,7 +5801,7 @@ interface AdminModalProps {
   onFulfilledUpdated: (fulfilled: PublicFulfilledRequest[]) => void;
 }
 
-type AdminTab = 'form' | 'manage' | 'requests' | 'newsletter' | 'seo';
+type AdminTab = 'form' | 'manage' | 'requests' | 'newsletter' | 'analytics' | 'seo';
 
 type StoreOfferDraftMap = Record<StoreName, { priceUsd: string; affiliateUrl: string }>;
 
@@ -5738,6 +5958,9 @@ export function AdminModal({
   const [sitemapCopied, setSitemapCopied] = useState(false);
   const [seoSavedMsg, setSeoSavedMsg] = useState('');
 
+  const [analyticsData, setAnalyticsData] = useState<LocalAnalyticsData>(() => loadLocalAnalytics());
+  const [confirmResetAnalytics, setConfirmResetAnalytics] = useState(false);
+
   useEffect(() => {
     setGscCode(settings.gscVerificationCode);
     setSiteUrl(settings.siteUrl);
@@ -5846,6 +6069,7 @@ export function AdminModal({
     if (open && token) {
       fetchAdminRequests();
       fetchAdminSubscribers();
+      setAnalyticsData(loadLocalAnalytics());
     }
   }, [open, token]);
 
@@ -6759,6 +6983,22 @@ export function AdminModal({
                 >
                   <Globe className="w-3.5 h-3.5" />
                   <span>{t.seoTab}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('analytics');
+                    setConfirmResetAnalytics(false);
+                    setAnalyticsData(loadLocalAnalytics());
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                    tab === 'analytics'
+                      ? 'bg-[#FACC15] text-[#070E22]'
+                      : 'bg-[#070E22] border border-[#D4AF37]/25 text-slate-200 hover:border-[#D4AF37]/60'
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>{t.analyticsTab}</span>
                 </button>
               </div>
 
@@ -8259,6 +8499,226 @@ export function AdminModal({
                   </div>
                 </div>
               )}
+
+              {/* TAB 6: Privacy-Friendly Click & UTM Analytics (Local Browser Storage Only) */}
+              {tab === 'analytics' && (
+                <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                    <div>
+                      <h3 className="font-display text-base font-bold text-[#FACC15] flex items-center gap-2">
+                        <BarChart3 className="w-4 h-4 text-[#10B981]" />
+                        <span>{t.analyticsTab}</span>
+                      </h3>
+                      <p className="text-xs text-slate-300 mt-1">
+                        {lang === 'ar'
+                          ? 'يتم تتبع نقرات المتاجر وفتح تفاصيل المنتجات ومصادر الزيارات (UTM) محلياً في المتصفح فقط لحماية خصوصية الزوار.'
+                          : 'Outbound store clicks, product detail opens, and incoming UTM sources (?utm_source=...) are stored locally in this browser only — zero third-party trackers.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAnalyticsData(loadLocalAnalytics());
+                          setConfirmResetAnalytics(false);
+                        }}
+                        className="h-9 px-3 inline-flex items-center gap-1.5 bg-[#0F1938] hover:bg-slate-800 border border-[#D4AF37]/30 text-[#E5C158] text-xs font-semibold rounded-lg cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'تحديث' : 'Refresh'}</span>
+                      </button>
+
+                      {confirmResetAnalytics ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAnalyticsData(resetLocalAnalytics());
+                              setConfirmResetAnalytics(false);
+                            }}
+                            className="h-9 px-3 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg cursor-pointer"
+                          >
+                            {lang === 'ar' ? 'تأكيد المسح' : 'Confirm Reset'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmResetAnalytics(false)}
+                            className="h-9 px-3 bg-[#0F1938] border border-slate-600 text-slate-200 text-xs font-semibold rounded-lg cursor-pointer"
+                          >
+                            {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetAnalytics(true)}
+                          className="h-9 px-3 inline-flex items-center gap-1.5 bg-[#070E22] hover:bg-red-950/60 border border-red-500/35 text-red-300 text-xs font-semibold rounded-lg cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{lang === 'ar' ? 'تصفير الإحصائيات' : 'Reset Stats'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Summary KPI Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                      <p className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                        <MousePointerClick className="w-4 h-4 text-[#EF4444]" />
+                        <span>
+                          {lang === 'ar' ? 'إجمالي نقرات المتاجر' : 'Total Outbound Store Clicks'}
+                        </span>
+                      </p>
+                      <p className="mt-2 font-display text-3xl font-bold text-[#FACC15] tabular-nums">
+                        {analyticsData.totalOutboundClicks.toLocaleString()}
+                      </p>
+                    </div>
+
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                      <p className="text-xs font-medium text-slate-300">
+                        {lang === 'ar' ? 'مرات فتح تفاصيل المنتجات' : 'Product Detail Opens'}
+                      </p>
+                      <p className="mt-2 font-display text-3xl font-bold text-[#10B981] tabular-nums">
+                        {analyticsData.totalProductOpens.toLocaleString()}
+                      </p>
+                    </div>
+
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                      <p className="text-xs font-medium text-slate-300">
+                        {lang === 'ar' ? 'إجمالي زيارات UTM المسجلة' : 'Tracked UTM Visits'}
+                      </p>
+                      <p className="mt-2 font-display text-3xl font-bold text-[#E5C158] tabular-nums">
+                        {Object.values(analyticsData.utmSources)
+                          .reduce((acc, val) => acc + val, 0)
+                          .toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Incoming UTM Sources & Store Breakdown */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/25 rounded-xl p-4 space-y-3">
+                      <h4 className="text-sm font-bold text-[#E5C158]">
+                        {lang === 'ar' ? 'مصادر الزيارات (UTM Sources)' : 'Incoming UTM Sources'}
+                      </h4>
+                      {Object.keys(analyticsData.utmSources).length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          {lang === 'ar'
+                            ? 'لم يتم رصد روابط UTM بعد (مثال: ?utm_source=instagram أو tiktok).'
+                            : 'No UTM source visits recorded yet (e.g. ?utm_source=instagram, tiktok, youtube, facebook).'}
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {Object.entries(analyticsData.utmSources)
+                            .sort((a, b) => b[1] - a[1])
+                            .map(([source, count]) => (
+                              <div
+                                key={source}
+                                className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[#0F1938]/80 border border-[#D4AF37]/15 text-xs"
+                              >
+                                <span className="font-mono font-semibold text-white">{source}</span>
+                                <span className="font-bold text-[#FACC15] tabular-nums">
+                                  {count.toLocaleString()}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/25 rounded-xl p-4 space-y-3">
+                      <h4 className="text-sm font-bold text-[#E5C158]">
+                        {lang === 'ar' ? 'نقرات المتاجر حسب المنصة' : 'Outbound Clicks by Store'}
+                      </h4>
+                      {Object.keys(analyticsData.storeClicks).length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          {lang === 'ar'
+                            ? 'لم يتم تسجيل نقرات على أزرار المتاجر حتى الآن.'
+                            : 'No outbound store clicks recorded yet.'}
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {Object.entries(analyticsData.storeClicks)
+                            .sort((a, b) => b[1] - a[1])
+                            .map(([storeName, count]) => (
+                              <div
+                                key={storeName}
+                                className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[#0F1938]/80 border border-[#D4AF37]/15 text-xs"
+                              >
+                                <span className="font-semibold text-[#10B981]">{storeName}</span>
+                                <span className="font-bold text-[#FACC15] tabular-nums">
+                                  {count.toLocaleString()}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Top-Clicked Products Table */}
+                  <div className="bg-[#070E22]/85 border border-[#D4AF37]/25 rounded-xl p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-sm font-bold text-[#E5C158]">
+                        {lang === 'ar' ? 'المنتجات الأكثر تفاعلاً ونقراً' : 'Top-Clicked Products'}
+                      </h4>
+                      <span className="text-[11px] text-slate-400">
+                        {lang === 'ar' ? 'آخر تحديث:' : 'Last updated:'}{' '}
+                        {new Date(analyticsData.updatedAt).toLocaleString()}
+                      </span>
+                    </div>
+
+                    {Object.keys(analyticsData.products).length === 0 ? (
+                      <p className="text-xs text-slate-400">
+                        {lang === 'ar'
+                          ? 'ستظهر هنا المنتجات الأكثر نقراً فور تفاعل الزوار مع بطاقات المنتجات.'
+                          : 'Top-clicked products will appear here as visitors open details or click store buttons.'}
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs text-start border-collapse">
+                          <thead>
+                            <tr className="border-b border-[#D4AF37]/20 text-slate-300">
+                              <th className="py-2 px-2 text-start font-semibold">
+                                {lang === 'ar' ? 'المنتج' : 'Product'}
+                              </th>
+                              <th className="py-2 px-2 text-end font-semibold">
+                                {lang === 'ar' ? 'نقرات الشراء' : 'Store Clicks'}
+                              </th>
+                              <th className="py-2 px-2 text-end font-semibold">
+                                {lang === 'ar' ? 'فتح التفاصيل' : 'Detail Opens'}
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/80">
+                            {Object.values(analyticsData.products)
+                              .sort(
+                                (a, b) =>
+                                  b.outboundClicks - a.outboundClicks ||
+                                  b.detailOpens - a.detailOpens
+                              )
+                              .slice(0, 15)
+                              .map((entry) => (
+                                <tr key={entry.productId} className="hover:bg-[#0F1938]/60">
+                                  <td className="py-2.5 px-2 font-medium text-white">
+                                    {lang === 'ar' ? entry.nameAr || entry.nameEn : entry.nameEn}
+                                  </td>
+                                  <td className="py-2.5 px-2 text-end font-bold text-[#FACC15] tabular-nums">
+                                    {entry.outboundClicks.toLocaleString()}
+                                  </td>
+                                  <td className="py-2.5 px-2 text-end font-semibold text-[#10B981] tabular-nums">
+                                    {entry.detailOpens.toLocaleString()}
+                                  </td>
+                                </tr>
+                              ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -8272,7 +8732,7 @@ export function AdminModal({
  * ============================================================================ */
 
 type SortMode = 'featured' | 'rating' | 'price-asc' | 'price-desc';
-type LegalTopic = 'about' | 'privacy' | 'disclosure' | null;
+type LegalTopic = 'about' | 'contact' | 'disclosure' | 'privacy' | 'shipping' | null;
 
 export default function App() {
   const [lang, setLang] = useState<Language>('en');
@@ -8470,6 +8930,10 @@ export default function App() {
     tag.setAttribute('content', settings.gscVerificationCode);
   }, [settings.gscVerificationCode]);
 
+  useEffect(() => {
+    captureIncomingUtmSource();
+  }, []);
+
   const handledDeepLinkRef = useRef<string | null>(null);
 
   const findProductByParam = (list: Product[], rawParam: string): Product | undefined => {
@@ -8483,6 +8947,7 @@ export default function App() {
   };
 
   const openProductDetail = (product: Product) => {
+    recordLocalProductOpen(product);
     setDetailProduct(product);
     setHighlightedSlug(product.slug);
     if (typeof window !== 'undefined') {
@@ -8524,6 +8989,7 @@ export default function App() {
     const matched = findProductByParam(products, param);
     if (matched) {
       handledDeepLinkRef.current = param;
+      recordLocalProductOpen(matched);
       setHighlightedSlug(matched.slug);
       setDetailProduct(matched);
       setTimeout(() => {
@@ -8547,6 +9013,7 @@ export default function App() {
       const matched = findProductByParam(products, param);
       if (matched) {
         handledDeepLinkRef.current = param;
+        recordLocalProductOpen(matched);
         setHighlightedSlug(matched.slug);
         setDetailProduct(matched);
       }
@@ -8891,10 +9358,10 @@ export default function App() {
                             className="w-full h-full block cursor-pointer"
                             aria-label={title}
                           >
-                            <img
+                            <SmoothProductImage
                               src={item.imageUrl}
                               alt={title}
-                              referrerPolicy="no-referrer"
+                              loading="eager"
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
                           </button>
@@ -8972,6 +9439,7 @@ export default function App() {
                             href={best.affiliateUrl}
                             target="_blank"
                             rel="noopener noreferrer sponsored"
+                            onClick={() => recordLocalOutboundClick(item, best.storeName)}
                             className="w-full h-9 px-3 inline-flex items-center justify-center gap-1.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap"
                           >
                             <span className="truncate">
@@ -9023,205 +9491,7 @@ export default function App() {
           </section>
         )}
 
-        {/* Section 1: Royal Value Proposition + Product of the Day & Trending */}
-        <HeroSpotlight
-          productOfDay={productOfDay}
-          weeklyTrends={weeklyTrends}
-          lang={lang}
-          currency={currency}
-          wishlistIds={wishlistIds}
-          onToggleWishlist={toggleWishlist}
-          onOpenProductDetail={openProductDetail}
-          siteUrl={settings.siteUrl}
-          showAdminTools={showAdminTools}
-        />
-
-        {/* Section 1.5: Standalone 🔥 Trending & Top Picks (Outside Categories) */}
-        {trendingTopPicks.length > 0 && (
-          <section
-            id="trending-top-picks"
-            aria-label={t.trendingTopPicksTitle}
-            className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-6"
-          >
-            <div className="bg-gradient-to-br from-[#0F1938]/95 via-[#0B1430]/95 to-[#070E22]/95 rounded-2xl border border-[#D4AF37]/35 shadow-[0_14px_40px_rgba(2,6,23,0.55)] p-5 sm:p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[#D4AF37]/20">
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-[#FACC15] flex items-center gap-2">
-                  <span>{t.trendingTopPicksTitle}</span>
-                </h2>
-                <span className="text-xs font-semibold text-[#10B981]">
-                  {lang === 'ar'
-                    ? 'أبرز 4 منتجات رائجة ومختارة خارج الأقسام'
-                    : 'Top 4 Featured & Trending Picks'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                {trendingTopPicks.map((item) => {
-                  const title = lang === 'ar' ? item.nameAr : item.nameEn;
-                  const sortedOffers = getSortedStoreOffers(item);
-                  const best = sortedOffers[0] || getBestStoreOffer(item);
-                  const cat = CATEGORIES.find((c) => c.id === item.category);
-                  const isWishlisted = wishlistIds.includes(item.id);
-                  const lastChecked = getLastPriceChecked(item);
-
-                  return (
-                    <article
-                      key={item.id}
-                      className="group bg-[#070E22]/90 rounded-2xl border border-[#D4AF37]/30 hover:border-[#FACC15]/70 shadow-lg transition-all duration-300 hover:-translate-y-1 flex flex-col overflow-hidden"
-                    >
-                      <div className="relative h-44 bg-[#050A18] overflow-hidden shrink-0">
-                        {item.imageUrl ? (
-                          <button
-                            type="button"
-                            onClick={() => openProductDetail(item)}
-                            className="w-full h-full block cursor-pointer"
-                            aria-label={title}
-                          >
-                            <img
-                              src={item.imageUrl}
-                              alt={title}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                            />
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => openProductDetail(item)}
-                            className="w-full h-full block cursor-pointer"
-                            aria-label={title}
-                          >
-                            <ProductIllustration
-                              illustrationKey={item.illustrationKey}
-                              category={item.category}
-                              title={title}
-                            />
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => toggleWishlist(item.id)}
-                          aria-pressed={isWishlisted}
-                          aria-label={t.wishlistFilter}
-                          className="absolute top-3 end-3 w-8 h-8 rounded-full bg-[#070E22]/85 hover:bg-[#070E22] border border-[#D4AF37]/35 flex items-center justify-center transition-colors cursor-pointer"
-                        >
-                          <Heart
-                            className={`w-4 h-4 ${
-                              isWishlisted ? 'fill-[#EF4444] text-[#EF4444]' : 'text-white'
-                            }`}
-                          />
-                        </button>
-
-                        <span
-                          title={!item.isWeeklyTrend ? t.editorsChoiceFootnote : undefined}
-                          className={`absolute top-3 start-3 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EF4444] text-white text-[11px] font-bold shadow ${
-                            !item.isWeeklyTrend ? 'cursor-help' : ''
-                          }`}
-                        >
-                          <span>🔥 {item.isWeeklyTrend ? t.trendingTag : t.editorsChoice}</span>
-                          {!item.isWeeklyTrend && (
-                            <Info className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          )}
-                        </span>
-                      </div>
-
-                      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                        <div>
-                          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
-                            <span className="text-slate-300 truncate">
-                              {cat ? (lang === 'ar' ? cat.shortAr : cat.shortEn) : ''}
-                            </span>
-                            {item.reviewCount > 0 && (
-                              <span className="text-[#10B981] font-bold tabular-nums shrink-0">
-                                {item.rating.toFixed(1)} ★
-                              </span>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => openProductDetail(item)}
-                            className="mt-1.5 text-start cursor-pointer"
-                          >
-                            <h3 className="font-display text-base font-bold text-[#E5C158] group-hover:text-[#FACC15] transition-colors line-clamp-2 leading-snug">
-                              {title}
-                            </h3>
-                          </button>
-                        </div>
-
-                        <div className="pt-3 border-t border-[#D4AF37]/15 space-y-2.5">
-                          <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <div className="flex items-baseline gap-1.5 flex-wrap">
-                              <span className="font-display text-lg font-bold text-[#FACC15] tabular-nums">
-                                {formatPrice(best.priceUsd, currency)}
-                              </span>
-                              <span className="text-[10px] text-slate-300">
-                                {t.lastCheckedPrefix} {lastChecked}
-                              </span>
-                            </div>
-                            <span className="text-[11px] font-bold text-[#10B981]">
-                              {sortedOffers.length === 1
-                                ? `${t.availableAtStore} ${best.storeName}`
-                                : best.storeName}
-                            </span>
-                          </div>
-
-                          <a
-                            href={best.affiliateUrl}
-                            target="_blank"
-                            rel="noopener noreferrer sponsored"
-                            className="w-full h-9 px-3 inline-flex items-center justify-center gap-1.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap"
-                          >
-                            <span className="truncate">
-                              {t.checkPriceCta} {best.storeName}
-                            </span>
-                            <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-                          </a>
-
-                          <div className="flex items-center justify-center">
-                            <button
-                              type="button"
-                              onClick={() => openProductDetail(item)}
-                              className="text-xs font-semibold text-[#E5C158] hover:text-[#FACC15] hover:underline underline-offset-4 cursor-pointer"
-                            >
-                              {t.viewDetails}
-                            </button>
-                          </div>
-
-                          {showAdminTools && (
-                            <button
-                              type="button"
-                              onClick={() => void handleCopyCardDirectLink(item, `tp-${item.id}`)}
-                              className={`w-full h-8 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
-                                copiedDirectCardKey === `tp-${item.id}`
-                                  ? 'bg-[#10B981]/15 border-[#10B981]/60 text-[#10B981]'
-                                  : 'bg-[#0F1938]/80 hover:bg-[#0F1938] border-[#D4AF37]/30 hover:border-[#FACC15]/70 text-[#E5C158]'
-                              }`}
-                            >
-                              {copiedDirectCardKey === `tp-${item.id}` ? (
-                                <>
-                                  <Check className="w-3.5 h-3.5 shrink-0" />
-                                  <span>{t.directLinkCopied}</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Link2 className="w-3.5 h-3.5 shrink-0" />
-                                  <span>{t.copyDirectLink}</span>
-                                </>
-                              )}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* Section 2: Interactive Category Filter Cards + Sort + Catalog Grid */}
+        {/* Section 1: Interactive Category Filter Cards + Sort + Catalog Grid (Right below Today's Picks) */}
         <section
           id="catalog-section"
           className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8"
@@ -9474,18 +9744,207 @@ export default function App() {
           })()}
         </section>
 
-        {/* Section 3: Deal Concierge & Free Visitor Registration */}
-        <DealConciergeSection
+        {/* Section 2: Royal Value Proposition + Product of the Day & Trending */}
+        <HeroSpotlight
+          productOfDay={productOfDay}
+          weeklyTrends={weeklyTrends}
           lang={lang}
           currency={currency}
-          fulfilledRequests={fulfilledRequests}
+          wishlistIds={wishlistIds}
+          onToggleWishlist={toggleWishlist}
+          onOpenProductDetail={openProductDetail}
+          siteUrl={settings.siteUrl}
+          showAdminTools={showAdminTools}
         />
 
-        {/* Section 4: VIP Smart Finds Newsletter Signup */}
-        <NewsletterSection lang={lang} />
+        {/* Section 2.5: Standalone 🔥 Trending & Top Picks */}
+        {trendingTopPicks.length > 0 && (
+          <section
+            id="trending-top-picks"
+            aria-label={t.trendingTopPicksTitle}
+            className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-6"
+          >
+            <div className="bg-gradient-to-br from-[#0F1938]/95 via-[#0B1430]/95 to-[#070E22]/95 rounded-2xl border border-[#D4AF37]/35 shadow-[0_14px_40px_rgba(2,6,23,0.55)] p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[#D4AF37]/20">
+                <h2 className="font-display text-xl sm:text-2xl font-bold text-[#FACC15] flex items-center gap-2">
+                  <span>{t.trendingTopPicksTitle}</span>
+                </h2>
+                <span className="text-xs font-semibold text-[#10B981]">
+                  {lang === 'ar'
+                    ? 'أبرز 4 منتجات رائجة ومختارة خارج الأقسام'
+                    : 'Top 4 Featured & Trending Picks'}
+                </span>
+              </div>
 
-        {/* Section 5: Editorial Trust Banner */}
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                {trendingTopPicks.map((item) => {
+                  const title = lang === 'ar' ? item.nameAr : item.nameEn;
+                  const sortedOffers = getSortedStoreOffers(item);
+                  const best = sortedOffers[0] || getBestStoreOffer(item);
+                  const cat = CATEGORIES.find((c) => c.id === item.category);
+                  const isWishlisted = wishlistIds.includes(item.id);
+                  const lastChecked = getLastPriceChecked(item);
+
+                  return (
+                    <article
+                      key={item.id}
+                      className="group bg-[#070E22]/90 rounded-2xl border border-[#D4AF37]/30 hover:border-[#FACC15]/70 shadow-lg transition-all duration-300 hover:-translate-y-1 flex flex-col overflow-hidden"
+                    >
+                      <div className="relative h-44 bg-[#050A18] overflow-hidden shrink-0">
+                        {item.imageUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => openProductDetail(item)}
+                            className="w-full h-full block cursor-pointer"
+                            aria-label={title}
+                          >
+                            <SmoothProductImage
+                              src={item.imageUrl}
+                              alt={title}
+                              loading="lazy"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                            />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openProductDetail(item)}
+                            className="w-full h-full block cursor-pointer"
+                            aria-label={title}
+                          >
+                            <ProductIllustration
+                              illustrationKey={item.illustrationKey}
+                              category={item.category}
+                              title={title}
+                            />
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => toggleWishlist(item.id)}
+                          aria-pressed={isWishlisted}
+                          aria-label={t.wishlistFilter}
+                          className="absolute top-3 end-3 w-8 h-8 rounded-full bg-[#070E22]/85 hover:bg-[#070E22] border border-[#D4AF37]/35 flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <Heart
+                            className={`w-4 h-4 ${
+                              isWishlisted ? 'fill-[#EF4444] text-[#EF4444]' : 'text-white'
+                            }`}
+                          />
+                        </button>
+
+                        <span
+                          title={!item.isWeeklyTrend ? t.editorsChoiceFootnote : undefined}
+                          className={`absolute top-3 start-3 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EF4444] text-white text-[11px] font-bold shadow ${
+                            !item.isWeeklyTrend ? 'cursor-help' : ''
+                          }`}
+                        >
+                          <span>🔥 {item.isWeeklyTrend ? t.trendingTag : t.editorsChoice}</span>
+                          {!item.isWeeklyTrend && (
+                            <Info className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                        <div>
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+                            <span className="text-slate-300 truncate">
+                              {cat ? (lang === 'ar' ? cat.shortAr : cat.shortEn) : ''}
+                            </span>
+                            {item.reviewCount > 0 && (
+                              <span className="text-[#10B981] font-bold tabular-nums shrink-0">
+                                {item.rating.toFixed(1)} ★
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openProductDetail(item)}
+                            className="mt-1.5 text-start cursor-pointer"
+                          >
+                            <h3 className="font-display text-base font-bold text-[#E5C158] group-hover:text-[#FACC15] transition-colors line-clamp-2 leading-snug">
+                              {title}
+                            </h3>
+                          </button>
+                        </div>
+
+                        <div className="pt-3 border-t border-[#D4AF37]/15 space-y-2.5">
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <div className="flex items-baseline gap-1.5 flex-wrap">
+                              <span className="font-display text-lg font-bold text-[#FACC15] tabular-nums">
+                                {formatPrice(best.priceUsd, currency)}
+                              </span>
+                              <span className="text-[10px] text-slate-300">
+                                {t.lastCheckedPrefix} {lastChecked}
+                              </span>
+                            </div>
+                            <span className="text-[11px] font-bold text-[#10B981]">
+                              {sortedOffers.length === 1
+                                ? `${t.availableAtStore} ${best.storeName}`
+                                : best.storeName}
+                            </span>
+                          </div>
+
+                          <a
+                            href={best.affiliateUrl}
+                            target="_blank"
+                            rel="noopener noreferrer sponsored"
+                            onClick={() => recordLocalOutboundClick(item, best.storeName)}
+                            className="w-full h-9 px-3 inline-flex items-center justify-center gap-1.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap"
+                          >
+                            <span className="truncate">
+                              {t.checkPriceCta} {best.storeName}
+                            </span>
+                            <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                          </a>
+
+                          <div className="flex items-center justify-center">
+                            <button
+                              type="button"
+                              onClick={() => openProductDetail(item)}
+                              className="text-xs font-semibold text-[#E5C158] hover:text-[#FACC15] hover:underline underline-offset-4 cursor-pointer"
+                            >
+                              {t.viewDetails}
+                            </button>
+                          </div>
+
+                          {showAdminTools && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyCardDirectLink(item, `tp-${item.id}`)}
+                              className={`w-full h-8 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                                copiedDirectCardKey === `tp-${item.id}`
+                                  ? 'bg-[#10B981]/15 border-[#10B981]/60 text-[#10B981]'
+                                  : 'bg-[#0F1938]/80 hover:bg-[#0F1938] border-[#D4AF37]/30 hover:border-[#FACC15]/70 text-[#E5C158]'
+                              }`}
+                            >
+                              {copiedDirectCardKey === `tp-${item.id}` ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{t.directLinkCopied}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{t.copyDirectLink}</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Section 3: Editorial Trust Banner */}
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8">
           <div className="bg-[#0F1938]/90 rounded-2xl border border-[#D4AF37]/25 p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div className="max-w-2xl">
               <div
@@ -9517,6 +9976,16 @@ export default function App() {
             </div>
           </div>
         </section>
+
+        {/* Section 4: Request Any Product (Bottom of Homepage right above Newsletter & Footer) */}
+        <DealConciergeSection
+          lang={lang}
+          currency={currency}
+          fulfilledRequests={fulfilledRequests}
+        />
+
+        {/* Section 5: VIP Smart Finds Newsletter Signup (Bottom of Homepage right above Footer) */}
+        <NewsletterSection lang={lang} />
       </main>
 
       {/* Section 4: Footer with Legal Pages, Bilingual Disclosure & Secret Admin Icon */}
@@ -9537,13 +10006,33 @@ export default function App() {
           <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400">
             <p>{t.copyright}</p>
 
-            <div className="flex flex-wrap items-center gap-4">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
               <button
                 type="button"
                 onClick={() => setLegalModal('about')}
                 className="hover:text-[#FACC15] transition-colors cursor-pointer"
               >
                 {t.aboutUs}
+              </button>
+              <span aria-hidden="true" className="text-slate-600">
+                |
+              </span>
+              <button
+                type="button"
+                onClick={() => setLegalModal('contact')}
+                className="hover:text-[#FACC15] transition-colors cursor-pointer"
+              >
+                {t.contactUs}
+              </button>
+              <span aria-hidden="true" className="text-slate-600">
+                |
+              </span>
+              <button
+                type="button"
+                onClick={() => setLegalModal('disclosure')}
+                className="hover:text-[#FACC15] transition-colors cursor-pointer"
+              >
+                {t.disclosureTitle}
               </button>
               <span aria-hidden="true" className="text-slate-600">
                 |
@@ -9560,10 +10049,10 @@ export default function App() {
               </span>
               <button
                 type="button"
-                onClick={() => setLegalModal('disclosure')}
+                onClick={() => setLegalModal('shipping')}
                 className="hover:text-[#FACC15] transition-colors cursor-pointer"
               >
-                {t.disclosureTitle}
+                {t.shippingPolicy}
               </button>
               <span aria-hidden="true" className="text-slate-600">
                 |
@@ -9605,7 +10094,7 @@ export default function App() {
         showAdminTools={showAdminTools}
       />
 
-      {/* Footer Legal Pages Modal (About Us / Privacy Policy / Affiliate Disclosure) */}
+      {/* Footer Policy & Info Modal */}
       {legalModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#020617]/80 backdrop-blur-sm p-4"
@@ -9620,9 +10109,13 @@ export default function App() {
               <h3 className="font-display text-lg font-bold text-[#FACC15]">
                 {legalModal === 'about'
                   ? t.aboutUs
-                  : legalModal === 'privacy'
-                    ? t.privacyPolicy
-                    : t.disclosureTitle}
+                  : legalModal === 'contact'
+                    ? t.contactUs
+                    : legalModal === 'disclosure'
+                      ? t.disclosureTitle
+                      : legalModal === 'privacy'
+                        ? t.privacyPolicy
+                        : t.shippingPolicy}
               </h3>
               <button
                 type="button"
@@ -9633,12 +10126,16 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-sm text-white/95 leading-relaxed">
+            <p className="text-sm text-white/95 leading-relaxed whitespace-pre-line">
               {legalModal === 'about'
                 ? t.aboutBody
-                : legalModal === 'privacy'
-                  ? t.privacyBody
-                  : t.disclosureBody}
+                : legalModal === 'contact'
+                  ? t.contactBody
+                  : legalModal === 'disclosure'
+                    ? t.disclosureBody
+                    : legalModal === 'privacy'
+                      ? t.privacyBody
+                      : t.shippingPolicyBody}
             </p>
             <div className="pt-2 text-end">
               <button

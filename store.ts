@@ -108,6 +108,25 @@ export interface SiteSettings {
   dealEndsAt: string;
 }
 
+export interface ProductAnalyticsEntry {
+  productId: string;
+  nameEn: string;
+  nameAr: string;
+  detailOpens: number;
+  outboundClicks: number;
+  storeClicks: Partial<Record<StoreName, number>>;
+  lastEventAt: string;
+}
+
+export interface LocalAnalyticsData {
+  totalOutboundClicks: number;
+  totalDetailOpens: number;
+  utmSources: Record<string, number>;
+  storeBreakdown: Partial<Record<StoreName, number>>;
+  products: Record<string, ProductAnalyticsEntry>;
+  updatedAt: string;
+}
+
 export interface StoreCatalogResponse {
   products: Product[];
   settings: SiteSettings;
