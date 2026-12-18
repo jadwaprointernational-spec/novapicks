@@ -1,9 +1,20 @@
-import { DEFAULT_SETTINGS, SEED_PRODUCTS } from '../data/seedCatalog.ts';
 import {
+  DEFAULT_SETTINGS,
+  PUBLISHED_CATALOG_VERSION as SEED_CATALOG_VERSION,
+  SEED_PRODUCTS,
+} from '../data/seedCatalog.ts';
+import {
+  CATEGORIES,
+  CURRENCY_RATES,
   GLOBAL_STORES,
+  MIN_AUTO_IMPORT_PRODUCTS,
+  PUBLIC_CATALOG_JSON_URL,
+  PUBLISHED_CATALOG_VERSION,
+  PUBLISHED_SEED_PRODUCTS,
   type CategoryId,
   type CustomerRequest,
   type Language,
+  type LocalAnalyticsData,
   type Product,
   type PublicFulfilledRequest,
   type SiteSettings,
@@ -11,6 +22,7 @@ import {
   type StoreOffer,
   type NewsletterSubscriber,
 } from '../types/store.ts';
+import { normalizeProductCode } from './seo.ts';
 
 export const LS_INIT_KEY = 'hasInitializedCatalog';
 export const LS_PRODUCTS_KEY = 'novapicks_catalog_products';
@@ -18,6 +30,7 @@ export const LS_WISHLIST_KEY = 'novapicks_wishlist';
 export const LS_SETTINGS_KEY = 'novapicks_site_settings';
 export const LS_REQUESTS_KEY = 'novapicks_customer_requests';
 export const LS_NEWSLETTER_KEY = 'novapicks_newsletter_subscribers';
+export const LS_ANALYTICS_KEY = 'novapicks_analytics_v1';
 export const LS_ADMIN_PASS_KEY = 'novapicks_admin_password_hash';
 export const LS_ADMIN_SESSION_KEY = 'novapicks_admin_session';
 
@@ -115,6 +128,39 @@ function parseStringList(raw: unknown, max = 6): string[] {
   return [];
 }
 
+function inferInitialProductCode(p: {
+  code?: unknown;
+  nameEn?: unknown;
+  slug?: unknown;
+}): string | undefined {
+  if (typeof p.code === 'string') {
+    const cleaned = normalizeProductCode(p.code);
+    return cleaned || undefined;
+  }
+  const haystack = `${typeof p.nameEn === 'string' ? p.nameEn : ''} ${
+    typeof p.slug === 'string' ? p.slug : ''
+  }`.toLowerCase();
+  if (haystack.includes('laresar') && haystack.includes('vacuum')) {
+    return 'VACUUM01';
+  }
+  if (
+    haystack.includes('neck') &&
+    haystack.includes('massager') &&
+    (haystack.includes('shoulder') || haystack.includes('shiatsu'))
+  ) {
+    return 'NECK01';
+  }
+  if (haystack.includes('icomon') && haystack.includes('scale')) {
+    return 'SCALE01';
+  }
+  return undefined;
+}
+
+function normalizeTodaysPickOrder(raw: unknown): 1 | 2 | 3 | undefined {
+  const n = Number(raw);
+  return n === 1 || n === 2 || n === 3 ? n : undefined;
+}
+
 function normalizeProduct(p: Partial<Product>): Product {
   const rawAny = p as Partial<Product> & {
     offers?: unknown;
@@ -186,11 +232,13 @@ function normalizeProduct(p: Partial<Product>): Product {
       ? Number(parsedRating.toFixed(1))
       : 4.8;
 
-  const parsedReviewCount = Number(p.reviewCount ?? rawAny.reviewsCount);
+  const rawReview = p.reviewCount ?? rawAny.reviewsCount;
+  const parsedReviewCount =
+    rawReview !== undefined && rawReview !== null && rawReview !== '' ? Number(rawReview) : 0;
   const reviewCount =
     Number.isFinite(parsedReviewCount) && parsedReviewCount > 0
       ? Math.round(parsedReviewCount)
-      : 120;
+      : 0;
 
   const prosEn = parseStringList(p.prosEn, 6);
   const prosAr = parseStringList(p.prosAr, 6);
@@ -269,6 +317,14 @@ function normalizeProduct(p: Partial<Product>): Product {
     isProductOfTheDay: Boolean(p.isProductOfTheDay),
     isWeeklyTrend: Boolean(p.isWeeklyTrend),
     isEditorsChoice: Boolean(p.isEditorsChoice),
+    isTodaysPick: Boolean(p.isTodaysPick) || Boolean(normalizeTodaysPickOrder(p.todaysPickOrder)),
+    todaysPickOrder: normalizeTodaysPickOrder(p.todaysPickOrder),
+    code: inferInitialProductCode(p),
+    searchKeywords: typeof p.searchKeywords === 'string' ? p.searchKeywords.trim() : '',
+    lastPriceChecked:
+      typeof p.lastPriceChecked === 'string' && p.lastPriceChecked.trim()
+        ? p.lastPriceChecked.trim()
+        : 'Dec 16, 2026',
     createdAt: typeof p.createdAt === 'string' && p.createdAt ? p.createdAt : new Date().toISOString(),
     updatedAt: typeof p.updatedAt === 'string' && p.updatedAt ? p.updatedAt : new Date().toISOString(),
   };
@@ -423,6 +479,7 @@ export const PUBLIC_BACKUP_URL = '/novapicks-backup-2026-12-10.json';
 export const PREVIEW_ASSET_BACKUP_URL = '/assets/aistudio/json_e695e32a.txt';
 export const LS_CLEARED_KEY = 'novapicks_catalog_cleared';
 export const LS_REMOTE_SYNC_KEY = 'novapicks_remote_sync_version';
+export const LS_PUBLISHED_VERSION_KEY = 'novapicks_published_catalog_version';
 const LS_DELETED_IDS_KEY = 'novapicks_deleted_seed_ids';
 
 interface RemoteCatalogPayload {
@@ -706,8 +763,361 @@ function mergeCatalogWithMissingSeeds(
   };
 }
 
+export function getActivePublishedCatalogVersion(): string {
+  if (typeof SEED_CATALOG_VERSION === 'string' && SEED_CATALOG_VERSION.trim()) {
+    return SEED_CATALOG_VERSION.trim();
+  }
+  return typeof PUBLISHED_CATALOG_VERSION === 'string' ? PUBLISHED_CATALOG_VERSION.trim() : '';
+}
+
+export function getPublishedSeedCatalog(): Product[] {
+  if (
+    typeof SEED_CATALOG_VERSION === 'string' &&
+    SEED_CATALOG_VERSION.trim() &&
+    Array.isArray(SEED_PRODUCTS) &&
+    SEED_PRODUCTS.length > 0
+  ) {
+    return SEED_PRODUCTS.map((item) => normalizeProduct(item));
+  }
+  if (Array.isArray(PUBLISHED_SEED_PRODUCTS) && PUBLISHED_SEED_PRODUCTS.length > 0) {
+    return PUBLISHED_SEED_PRODUCTS.map((item) => normalizeProduct(item));
+  }
+  return [];
+}
+
+export function readStoredPublishedVersion(): string {
+  try {
+    return localStorage.getItem(LS_PUBLISHED_VERSION_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function writeStoredPublishedVersion(version: string): void {
+  try {
+    if (version) {
+      localStorage.setItem(LS_PUBLISHED_VERSION_KEY, version);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function syncCatalogWithPublishedSeed(
+  existing: Product[],
+  publishedSeed: Product[]
+): { merged: Product[]; changed: boolean } {
+  if (publishedSeed.length === 0) {
+    return { merged: existing, changed: false };
+  }
+  const seedIds = new Set(publishedSeed.map((p) => p.id));
+  const localExtras = existing.filter((p) => !seedIds.has(p.id));
+  return {
+    merged: [...publishedSeed, ...localExtras],
+    changed: true,
+  };
+}
+
+function escapeTsJson(value: unknown): string {
+  return JSON.stringify(value, null, 2)
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+function sanitizeProductsForPublish(products: Product[]): Product[] {
+  const usedSlots = new Set<1 | 2 | 3>();
+  return products.map((item) => {
+    const normalized = normalizeProduct(item);
+    const cleanedCode = normalized.code ? normalizeProductCode(normalized.code) : '';
+    let slot = normalizeTodaysPickOrder(normalized.todaysPickOrder);
+    if (slot) {
+      if (usedSlots.has(slot)) {
+        slot = undefined;
+      } else {
+        usedSlots.add(slot);
+      }
+    }
+    return {
+      ...normalized,
+      code: cleanedCode || undefined,
+      isTodaysPick: Boolean(slot) || Boolean(normalized.isTodaysPick),
+      todaysPickOrder: slot,
+    };
+  });
+}
+
+function formatTodaysPicksSummary(sanitizedProducts: Product[]): string {
+  return ([1, 2, 3] as const)
+    .map((slot) => {
+      const match = sanitizedProducts.find((p) => p.todaysPickOrder === slot);
+      return match
+        ? `#${slot}: ${match.code ? `[${match.code}] ` : ''}${match.nameEn}`
+        : `#${slot}: (unassigned)`;
+    })
+    .join(' | ');
+}
+
+export function generatePublishedSeedCatalogTsContent(
+  products: Product[],
+  settings: SiteSettings = DEFAULT_SETTINGS,
+  exportedAt: string = new Date().toISOString()
+): string {
+  const sanitizedProducts = sanitizeProductsForPublish(products);
+  const pickSummary = formatTodaysPicksSummary(sanitizedProducts);
+  const safeSettings: SiteSettings = {
+    gscVerificationCode: settings?.gscVerificationCode || '',
+    siteUrl: settings?.siteUrl || '',
+    dealEndsAt: settings?.dealEndsAt || DEFAULT_SETTINGS.dealEndsAt,
+  };
+
+  return `// Auto-generated by NovaPicks Owner Store Console on ${exportedAt}
+// Upload this file as src/data/seedCatalog.ts in your repository to publish all ${sanitizedProducts.length} products,
+// exact search codes, and manual Today's Picks (${pickSummary}) to every visitor on fresh browsers.
+
+import type { Product, SiteSettings } from '../types/store.ts';
+
+export const PUBLISHED_CATALOG_VERSION = ${JSON.stringify(exportedAt)};
+
+export const DEFAULT_SETTINGS: SiteSettings = ${escapeTsJson(safeSettings)};
+
+export const SEED_PRODUCTS: Product[] = ${escapeTsJson(sanitizedProducts)};
+
+export const PUBLISHED_SEED_PRODUCTS: Product[] = SEED_PRODUCTS;
+`;
+}
+
+export function generatePublishedStoreTsContent(
+  products: Product[],
+  exportedAt: string = new Date().toISOString()
+): string {
+  const usedSlots = new Set<1 | 2 | 3>();
+  const sanitizedProducts: Product[] = products.map((item) => {
+    const normalized = normalizeProduct(item);
+    const cleanedCode = normalized.code ? normalizeProductCode(normalized.code) : '';
+    let slot = normalizeTodaysPickOrder(normalized.todaysPickOrder);
+    if (slot) {
+      if (usedSlots.has(slot)) {
+        slot = undefined;
+      } else {
+        usedSlots.add(slot);
+      }
+    }
+    return {
+      ...normalized,
+      code: cleanedCode || undefined,
+      isTodaysPick: Boolean(slot) || Boolean(normalized.isTodaysPick),
+      todaysPickOrder: slot,
+    };
+  });
+
+  const pickSummary = ([1, 2, 3] as const)
+    .map((slot) => {
+      const match = sanitizedProducts.find((p) => p.todaysPickOrder === slot);
+      return match
+        ? `#${slot}: ${match.code ? `[${match.code}] ` : ''}${match.nameEn}`
+        : `#${slot}: (unassigned)`;
+    })
+    .join(' | ');
+
+  return `// Auto-generated by NovaPicks Owner Store Console on ${exportedAt}
+// Upload this file as src/types/store.ts in your repository to publish all ${sanitizedProducts.length} products,
+// exact search codes, and manual Today's Picks (${pickSummary}) to every visitor.
+
+export type Language = 'en' | 'ar';
+
+export type Currency = 'USD' | 'EUR' | 'AED';
+
+export type CategoryId =
+  | 'smart-home'
+  | 'kitchen'
+  | 'travel'
+  | 'smartphone'
+  | 'gardening'
+  | 'pets';
+
+export type StoreName = 'Amazon' | 'eBay' | 'AliExpress' | 'Temu' | 'Walmart';
+
+export const GLOBAL_STORES: StoreName[] = ${escapeTsJson(GLOBAL_STORES)};
+
+export interface StoreOffer {
+  storeName: StoreName;
+  priceUsd: number;
+  affiliateUrl: string;
+}
+
+export interface Product {
+  id: string;
+  slug: string;
+  nameEn: string;
+  nameAr: string;
+  category: CategoryId;
+  descriptionEn: string;
+  descriptionAr: string;
+  whyPickedEn: string;
+  whyPickedAr: string;
+  prosEn: string[];
+  prosAr: string[];
+  consEn: string[];
+  consAr: string[];
+  setupGuideEn?: string;
+  setupGuideAr?: string;
+  highlightsEn: string[];
+  highlightsAr: string[];
+  priceUsd: number;
+  originalPriceUsd?: number;
+  rating: number;
+  reviewCount: number;
+  storeName: StoreName;
+  affiliateUrl: string;
+  storeOffers: StoreOffer[];
+  cheaperAlternativeUrl?: string;
+  premiumVersionUrl?: string;
+  expertSource?: string;
+  expertSummaryEn?: string;
+  expertSummaryAr?: string;
+  expertUrl?: string;
+  imageUrl: string;
+  videoUrl?: string;
+  illustrationKey?: 'doorbell' | 'scale' | 'planter' | 'charger';
+  isProductOfTheDay: boolean;
+  isWeeklyTrend: boolean;
+  isEditorsChoice: boolean;
+  isTodaysPick?: boolean;
+  todaysPickOrder?: 1 | 2 | 3;
+  code?: string;
+  searchKeywords?: string;
+  lastPriceChecked?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CustomerRequest {
+  id: string;
+  name: string;
+  email: string;
+  productQuery: string;
+  budgetUsd: number;
+  status: 'pending' | 'fulfilled';
+  foundPriceUsd?: number;
+  foundStoreName?: StoreName;
+  foundAffiliateUrl?: string;
+  createdAt: string;
+  fulfilledAt?: string;
+}
+
+export interface PublicFulfilledRequest {
+  id: string;
+  requesterFirstName: string;
+  productQuery: string;
+  budgetUsd: number;
+  foundPriceUsd: number;
+  foundStoreName: StoreName;
+  foundAffiliateUrl: string;
+  fulfilledAt: string;
+}
+
+export interface NewsletterSubscriber {
+  id: string;
+  email: string;
+  lang: Language;
+  createdAt: string;
+}
+
+export interface SiteSettings {
+  gscVerificationCode: string;
+  siteUrl: string;
+  dealEndsAt: string;
+}
+
+export interface ProductAnalyticsEntry {
+  productId: string;
+  nameEn: string;
+  nameAr: string;
+  detailOpens: number;
+  outboundClicks: number;
+  storeClicks: Partial<Record<StoreName, number>>;
+  lastEventAt: string;
+}
+
+export interface LocalAnalyticsData {
+  totalOutboundClicks: number;
+  totalDetailOpens: number;
+  utmSources: Record<string, number>;
+  storeBreakdown: Partial<Record<StoreName, number>>;
+  products: Record<string, ProductAnalyticsEntry>;
+  updatedAt: string;
+}
+
+export interface StoreCatalogResponse {
+  products: Product[];
+  settings: SiteSettings;
+}
+
+export interface CategoryMeta {
+  id: CategoryId;
+  labelEn: string;
+  labelAr: string;
+  shortEn: string;
+  shortAr: string;
+}
+
+export const CATEGORIES: CategoryMeta[] = ${escapeTsJson(CATEGORIES)};
+
+export const CURRENCY_RATES: Record<Currency, { symbol: string; rate: number; code: string }> = ${escapeTsJson(CURRENCY_RATES)};
+
+export const PUBLIC_CATALOG_JSON_URL = ${JSON.stringify(PUBLIC_CATALOG_JSON_URL)};
+export const MIN_AUTO_IMPORT_PRODUCTS = ${MIN_AUTO_IMPORT_PRODUCTS};
+
+export const PUBLISHED_CATALOG_VERSION = ${JSON.stringify(exportedAt)};
+export const PUBLISHED_SEED_PRODUCTS: Product[] = ${escapeTsJson(sanitizedProducts)};
+export const SEED_PRODUCTS: Product[] = PUBLISHED_SEED_PRODUCTS;
+`;
+}
+
 export async function loadLocalCatalog(): Promise<Product[]> {
   const { products: stored, idbAvailable, clearedByOwner } = await readCurrentStoredCatalog();
+  const publishedSeed = getPublishedSeedCatalog();
+  const activeVersion = getActivePublishedCatalogVersion();
+  const hasPublishedSeed = publishedSeed.length > 0;
+
+  if (hasPublishedSeed) {
+    const storedVersion = readStoredPublishedVersion();
+    const isNewPublishedVersion = Boolean(activeVersion) && storedVersion !== activeVersion;
+
+    // Fresh device or empty IndexedDB: load directly from published seedCatalog.ts / store.ts catalog
+    if (stored === null || stored.length === 0) {
+      if (clearedByOwner && stored !== null && !isNewPublishedVersion) {
+        return [];
+      }
+      if (idbAvailable) {
+        try {
+          await saveLocalCatalog(publishedSeed);
+        } catch (e) {
+          console.warn(e);
+        }
+      }
+      if (activeVersion) {
+        writeStoredPublishedVersion(activeVersion);
+      }
+      return publishedSeed;
+    }
+
+    // Returning device after a newer seedCatalog.ts was published: sync published products while preserving local-only additions
+    if (isNewPublishedVersion) {
+      const { merged } = syncCatalogWithPublishedSeed(stored, publishedSeed);
+      if (idbAvailable) {
+        try {
+          await saveLocalCatalog(merged);
+        } catch (e) {
+          console.warn(e);
+        }
+      }
+      writeStoredPublishedVersion(activeVersion);
+      return merged;
+    }
+
+    return stored;
+  }
 
   if (clearedByOwner && stored !== null && stored.length === 0) {
     return [];
@@ -797,6 +1207,64 @@ export interface ProductSaveInput {
   isProductOfTheDay: boolean;
   isWeeklyTrend: boolean;
   isEditorsChoice: boolean;
+  isTodaysPick?: boolean;
+  todaysPickOrder?: 1 | 2 | 3 | null;
+  code?: string;
+  searchKeywords?: string;
+  lastPriceChecked?: string;
+}
+
+function setTodaysPickPosition(
+  list: Product[],
+  targetId: string,
+  order: 1 | 2 | 3 | null
+): Product[] {
+  return list.map((p) => {
+    if (p.id === targetId) {
+      return order
+        ? { ...p, todaysPickOrder: order, isTodaysPick: true }
+        : { ...p, todaysPickOrder: undefined, isTodaysPick: false };
+    }
+    if (order && p.todaysPickOrder === order) {
+      return { ...p, todaysPickOrder: undefined, isTodaysPick: false };
+    }
+    return p;
+  });
+}
+
+function enforceMaxTodaysPicks(list: Product[], newlyPinnedId?: string): Product[] {
+  const pinnedIds = list
+    .filter((p) => p.isTodaysPick || Boolean(p.todaysPickOrder))
+    .map((p) => p.id);
+  if (pinnedIds.length <= 3) return list;
+  const keepSet = new Set<string>();
+  if (newlyPinnedId && pinnedIds.includes(newlyPinnedId)) {
+    keepSet.add(newlyPinnedId);
+  }
+  for (const p of list) {
+    if (keepSet.size >= 3) break;
+    if (p.todaysPickOrder) keepSet.add(p.id);
+  }
+  for (const pid of pinnedIds) {
+    if (keepSet.size >= 3) break;
+    keepSet.add(pid);
+  }
+  return list.map((p) =>
+    (p.isTodaysPick || p.todaysPickOrder) && !keepSet.has(p.id)
+      ? { ...p, isTodaysPick: false, todaysPickOrder: undefined }
+      : p
+  );
+}
+
+export async function updateLocalTodaysPickPosition(
+  id: string,
+  order: 1 | 2 | 3 | null
+): Promise<Product[]> {
+  const { products: stored } = await readCurrentStoredCatalog();
+  const current = stored !== null ? stored : await loadLocalCatalog();
+  const next = enforceMaxTodaysPicks(setTodaysPickPosition(current, id, order), order ? id : undefined);
+  await saveLocalCatalog(next);
+  return next;
 }
 
 export async function createLocalProduct(input: ProductSaveInput): Promise<Product[]> {
@@ -810,6 +1278,10 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
   const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
   const now = new Date().toISOString();
   const isProductOfTheDay = Boolean(input.isProductOfTheDay);
+  const explicitOrder = normalizeTodaysPickOrder(input.todaysPickOrder);
+  const isTodaysPick = Boolean(input.isTodaysPick) || Boolean(explicitOrder);
+  const normalizedCode =
+    input.code !== undefined ? normalizeProductCode(input.code) : inferInitialProductCode({ nameEn: input.nameEn });
 
   const baseProducts = isProductOfTheDay
     ? current.map((p) => ({ ...p, isProductOfTheDay: false }))
@@ -825,7 +1297,8 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
   const descriptionAr = input.descriptionAr.trim();
   const originalPriceUsd = input.originalPriceUsd ? Number(input.originalPriceUsd) : undefined;
   const rating = Math.min(5, Math.max(1, Number(input.rating) || 4.8));
-  const reviewCount = Math.max(1, Math.round(Number(input.reviewCount) || 120));
+  const rawCount = Number(input.reviewCount);
+  const reviewCount = Number.isFinite(rawCount) && rawCount > 0 ? Math.round(rawCount) : 0;
 
   const newProduct: Product = {
     id: `np-${crypto.randomUUID().slice(0, 8)}`,
@@ -838,11 +1311,11 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
     whyPickedEn:
       input.whyPickedEn.trim() ||
       descriptionEn ||
-      'Selected for top build quality and lowest verified global pricing.',
+      'Selected for top build quality and everyday practical value.',
     whyPickedAr:
       input.whyPickedAr.trim() ||
       descriptionAr ||
-      'تم اختياره لأعلى جودة تصنيع وأفضل سعر عالمي موثوق.',
+      'تم اختياره لأعلى جودة تصنيع وقيمة عملية يومية.',
     prosEn: prosEn.length > 0 ? prosEn : highlightsEn.length > 0 ? highlightsEn : ['Verified global value'],
     prosAr: prosAr.length > 0 ? prosAr : highlightsAr.length > 0 ? highlightsAr : ['قيمة وجودة موثوقة عالمياً'],
     consEn,
@@ -873,11 +1346,23 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
     isProductOfTheDay,
     isWeeklyTrend: Boolean(input.isWeeklyTrend),
     isEditorsChoice: Boolean(input.isEditorsChoice),
+    isTodaysPick,
+    todaysPickOrder: explicitOrder,
+    code: normalizedCode || undefined,
+    searchKeywords: typeof input.searchKeywords === 'string' ? input.searchKeywords.trim() : '',
+    lastPriceChecked:
+      typeof input.lastPriceChecked === 'string' && input.lastPriceChecked.trim()
+        ? input.lastPriceChecked.trim()
+        : 'Dec 16, 2026',
     createdAt: now,
     updatedAt: now,
   };
 
-  const next = [newProduct, ...baseProducts];
+  let nextRaw = [newProduct, ...baseProducts];
+  if (explicitOrder) {
+    nextRaw = setTodaysPickPosition(nextRaw, newProduct.id, explicitOrder);
+  }
+  const next = isTodaysPick ? enforceMaxTodaysPicks(nextRaw, newProduct.id) : nextRaw;
   await saveLocalCatalog(next);
   return next;
 }
@@ -898,6 +1383,16 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
   const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
   const isProductOfTheDay =
     input.isProductOfTheDay !== undefined ? Boolean(input.isProductOfTheDay) : existing.isProductOfTheDay;
+  const nextOrder =
+    input.todaysPickOrder !== undefined
+      ? normalizeTodaysPickOrder(input.todaysPickOrder)
+      : existing.todaysPickOrder;
+  const isTodaysPick =
+    input.todaysPickOrder !== undefined
+      ? Boolean(nextOrder) || Boolean(input.isTodaysPick)
+      : input.isTodaysPick !== undefined
+        ? Boolean(input.isTodaysPick)
+        : Boolean(existing.isTodaysPick);
 
   const baseProducts = isProductOfTheDay
     ? current.map((p) => (p.id === id ? p : { ...p, isProductOfTheDay: false }))
@@ -911,6 +1406,13 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
         ? Number(input.originalPriceUsd)
         : undefined
       : existing.originalPriceUsd;
+
+  const parsedReviewCount =
+    input.reviewCount !== undefined ? Number(input.reviewCount) : existing.reviewCount;
+  const reviewCount =
+    Number.isFinite(parsedReviewCount) && parsedReviewCount > 0
+      ? Math.round(parsedReviewCount)
+      : 0;
 
   const updated: Product = {
     ...existing,
@@ -948,10 +1450,7 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
       input.rating !== undefined
         ? Number(Math.min(5, Math.max(1, Number(input.rating))).toFixed(1))
         : existing.rating,
-    reviewCount:
-      input.reviewCount !== undefined
-        ? Math.max(1, Math.round(Number(input.reviewCount)))
-        : existing.reviewCount,
+    reviewCount,
     storeName: bestOffer.storeName,
     affiliateUrl: bestOffer.affiliateUrl,
     storeOffers,
@@ -990,12 +1489,28 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
       input.isWeeklyTrend !== undefined ? Boolean(input.isWeeklyTrend) : existing.isWeeklyTrend,
     isEditorsChoice:
       input.isEditorsChoice !== undefined ? Boolean(input.isEditorsChoice) : existing.isEditorsChoice,
+    isTodaysPick,
+    todaysPickOrder: isTodaysPick ? nextOrder : undefined,
+    code: input.code !== undefined ? normalizeProductCode(input.code) || undefined : existing.code,
+    searchKeywords:
+      input.searchKeywords !== undefined
+        ? input.searchKeywords.trim()
+        : existing.searchKeywords || '',
+    lastPriceChecked:
+      input.lastPriceChecked !== undefined
+        ? input.lastPriceChecked.trim() || 'Dec 16, 2026'
+        : existing.lastPriceChecked || 'Dec 16, 2026',
     updatedAt: new Date().toISOString(),
   };
 
   baseProducts[idx] = updated;
-  await saveLocalCatalog(baseProducts);
-  return baseProducts;
+  let orderedProducts = baseProducts;
+  if (isTodaysPick && nextOrder) {
+    orderedProducts = setTodaysPickPosition(baseProducts, id, nextOrder);
+  }
+  const finalProducts = isTodaysPick ? enforceMaxTodaysPicks(orderedProducts, id) : orderedProducts;
+  await saveLocalCatalog(finalProducts);
+  return finalProducts;
 }
 
 export async function deleteLocalProduct(id: string): Promise<Product[]> {
@@ -1223,6 +1738,169 @@ export function deleteLocalSubscriber(id: string): NewsletterSubscriber[] {
   const next = loadLocalSubscribers().filter((s) => s.id !== id);
   saveLocalSubscribers(next);
   return next;
+}
+
+const WEB3FORMS_ENDPOINT = 'https://api.web3forms.com/submit';
+const WEB3FORMS_ACCESS_KEY = 'f4643a45-9cea-4524-85bd-b4f125911fec';
+
+export async function submitToWeb3Forms(
+  fields: Record<string, string | number>
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const response = await fetch(WEB3FORMS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        access_key: WEB3FORMS_ACCESS_KEY,
+        ...fields,
+      }),
+    });
+
+    const data = (await response.json().catch(() => null)) as
+      | { success?: boolean; message?: string }
+      | null;
+
+    if (!response.ok || !data?.success) {
+      return {
+        ok: false,
+        error: data?.message || 'Submission failed. Please try again.',
+      };
+    }
+
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error: 'Network error. Please check your connection and try again.',
+    };
+  }
+}
+
+/* ---------------- Privacy-Friendly Local Analytics (Clicks & UTM Sources) ---------------- */
+
+function createEmptyAnalytics(): LocalAnalyticsData {
+  return {
+    totalOutboundClicks: 0,
+    totalDetailOpens: 0,
+    utmSources: {},
+    storeBreakdown: {},
+    products: {},
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function loadLocalAnalytics(): LocalAnalyticsData {
+  try {
+    const raw = localStorage.getItem(LS_ANALYTICS_KEY);
+    if (!raw) return createEmptyAnalytics();
+    const parsed = JSON.parse(raw) as Partial<LocalAnalyticsData>;
+    return {
+      totalOutboundClicks: Number(parsed.totalOutboundClicks) || 0,
+      totalDetailOpens: Number(parsed.totalDetailOpens) || 0,
+      utmSources:
+        parsed.utmSources && typeof parsed.utmSources === 'object' ? parsed.utmSources : {},
+      storeBreakdown:
+        parsed.storeBreakdown && typeof parsed.storeBreakdown === 'object'
+          ? parsed.storeBreakdown
+          : {},
+      products:
+        parsed.products && typeof parsed.products === 'object' ? parsed.products : {},
+      updatedAt:
+        typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    return createEmptyAnalytics();
+  }
+}
+
+function saveLocalAnalytics(data: LocalAnalyticsData): void {
+  try {
+    localStorage.setItem(LS_ANALYTICS_KEY, JSON.stringify(data));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function captureIncomingUtmSource(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawSource = params.get('utm_source')?.trim().toLowerCase();
+    if (!rawSource) return;
+
+    const cleanSource = rawSource.replace(/[^a-z0-9_-]/g, '').slice(0, 40);
+    if (!cleanSource) return;
+
+    const sessionKey = `novapicks_utm_recorded:${cleanSource}`;
+    if (window.sessionStorage.getItem(sessionKey) === '1') return;
+    window.sessionStorage.setItem(sessionKey, '1');
+
+    const data = loadLocalAnalytics();
+    data.utmSources[cleanSource] = (data.utmSources[cleanSource] || 0) + 1;
+    data.updatedAt = new Date().toISOString();
+    saveLocalAnalytics(data);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function recordLocalProductOpen(product: Product): void {
+  const data = loadLocalAnalytics();
+  const now = new Date().toISOString();
+  const existing = data.products[product.id] || {
+    productId: product.id,
+    nameEn: product.nameEn,
+    nameAr: product.nameAr,
+    detailOpens: 0,
+    outboundClicks: 0,
+    storeClicks: {},
+    lastEventAt: now,
+  };
+
+  existing.nameEn = product.nameEn;
+  existing.nameAr = product.nameAr;
+  existing.detailOpens += 1;
+  existing.lastEventAt = now;
+
+  data.totalDetailOpens += 1;
+  data.products[product.id] = existing;
+  data.updatedAt = now;
+  saveLocalAnalytics(data);
+}
+
+export function recordLocalOutboundClick(product: Product, storeName: StoreName): void {
+  const data = loadLocalAnalytics();
+  const now = new Date().toISOString();
+  const existing = data.products[product.id] || {
+    productId: product.id,
+    nameEn: product.nameEn,
+    nameAr: product.nameAr,
+    detailOpens: 0,
+    outboundClicks: 0,
+    storeClicks: {},
+    lastEventAt: now,
+  };
+
+  existing.nameEn = product.nameEn;
+  existing.nameAr = product.nameAr;
+  existing.outboundClicks += 1;
+  existing.storeClicks[storeName] = (existing.storeClicks[storeName] || 0) + 1;
+  existing.lastEventAt = now;
+
+  data.totalOutboundClicks += 1;
+  data.storeBreakdown[storeName] = (data.storeBreakdown[storeName] || 0) + 1;
+  data.products[product.id] = existing;
+  data.updatedAt = now;
+  saveLocalAnalytics(data);
+}
+
+export function resetLocalAnalytics(): LocalAnalyticsData {
+  const fresh = createEmptyAnalytics();
+  saveLocalAnalytics(fresh);
+  return fresh;
 }
 
 /* ---------------- Persistent Local Owner Auth ---------------- */

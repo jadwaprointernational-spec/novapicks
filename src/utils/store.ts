@@ -63,6 +63,11 @@ export interface Product {
   isProductOfTheDay: boolean;
   isWeeklyTrend: boolean;
   isEditorsChoice: boolean;
+  isTodaysPick?: boolean;
+  todaysPickOrder?: 1 | 2 | 3;
+  code?: string;
+  searchKeywords?: string;
+  lastPriceChecked?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -103,6 +108,25 @@ export interface SiteSettings {
   gscVerificationCode: string;
   siteUrl: string;
   dealEndsAt: string;
+}
+
+export interface ProductAnalyticsEntry {
+  productId: string;
+  nameEn: string;
+  nameAr: string;
+  detailOpens: number;
+  outboundClicks: number;
+  storeClicks: Partial<Record<StoreName, number>>;
+  lastEventAt: string;
+}
+
+export interface LocalAnalyticsData {
+  totalOutboundClicks: number;
+  totalDetailOpens: number;
+  utmSources: Record<string, number>;
+  storeBreakdown: Partial<Record<StoreName, number>>;
+  products: Record<string, ProductAnalyticsEntry>;
+  updatedAt: string;
 }
 
 export interface StoreCatalogResponse {
@@ -171,3 +195,10 @@ export const CURRENCY_RATES: Record<Currency, { symbol: string; rate: number; co
 
 export const PUBLIC_CATALOG_JSON_URL = '/novapicks-backup-2026-12-10.json';
 export const MIN_AUTO_IMPORT_PRODUCTS = 10;
+
+// Updated when you click "Export Published Catalog (store.ts)" in the Owner Store Console
+// and replace src/types/store.ts with the downloaded file.
+export const PUBLISHED_CATALOG_VERSION = '';
+export const PUBLISHED_SEED_PRODUCTS: Product[] = [];
+export const SEED_PRODUCTS: Product[] = PUBLISHED_SEED_PRODUCTS;
+
