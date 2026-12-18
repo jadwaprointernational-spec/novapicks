@@ -742,8 +742,8 @@ export function AdminModal({
         type: 'ok',
         msg:
           lang === 'ar'
-            ? `✓ تم تصدير seedCatalog.ts جاهز للنشر (${products.length} منتجاً). ارفعه مكان src/data/seedCatalog.ts ليظهر لكل الزوار الجدد فوراً. (${picksSummary})`
-            : `✓ Exported published seedCatalog.ts (${products.length} products). Replace src/data/seedCatalog.ts in your repo to publish live to all fresh browsers. (${picksSummary})`,
+            ? `✓ تم تصدير seedCatalog.ts (${products.length} منتجاً) مع INITIAL_PRODUCTS وأكواد البحث ومواضع مختارات اليوم. ارفعه إلى src/utils/seedCatalog.ts على GitHub. (${picksSummary})`
+            : `✓ Exported seedCatalog.ts (${products.length} products) exporting INITIAL_PRODUCTS with codes and Today's Picks. Upload directly to src/utils/seedCatalog.ts on GitHub. (${picksSummary})`,
       });
     } catch {
       setBackupFeedback({
@@ -1922,20 +1922,20 @@ export function AdminModal({
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={handleExportPublishedSeedCatalog}
-                          className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] text-[#050A18] text-xs font-extrabold shadow-lg shadow-amber-500/20 cursor-pointer transition-colors"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Export Published Catalog (seedCatalog.ts)</span>
-                        </button>
-
-                        <button
-                          type="button"
                           onClick={handleExportBackup}
                           className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#050A18] text-xs font-bold cursor-pointer transition-colors"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>Export Backup (JSON)</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleExportPublishedSeedCatalog}
+                          className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] text-[#050A18] text-xs font-extrabold shadow-lg shadow-amber-500/20 cursor-pointer transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Export seedCatalog.ts</span>
                         </button>
 
                         <label className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold cursor-pointer transition-colors">
@@ -2018,7 +2018,7 @@ export function AdminModal({
                           className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#FACC15]/15 hover:bg-[#FACC15]/25 border border-[#FACC15]/45 text-[#FACC15] text-[11px] font-bold cursor-pointer transition-colors"
                         >
                           <Download className="w-3 h-3" />
-                          <span>Export Published Catalog (seedCatalog.ts)</span>
+                          <span>Export seedCatalog.ts</span>
                         </button>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
