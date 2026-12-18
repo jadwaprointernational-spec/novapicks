@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  BarChart3,
   Check,
   Copy,
   Download,
@@ -11,7 +12,9 @@ import {
   Lock,
   LogOut,
   Mail,
+  MousePointerClick,
   Plus,
+  RefreshCw,
   Send,
   ShieldCheck,
   Sparkles,
@@ -27,6 +30,7 @@ import {
   type CategoryId,
   type CustomerRequest,
   type Language,
+  type LocalAnalyticsData,
   type NewsletterSubscriber,
   type Product,
   type PublicFulfilledRequest,
@@ -35,7 +39,7 @@ import {
   type StoreOffer,
 } from '../types/store.ts';
 import { COPY } from '../i18n/copy.ts';
-import { buildSitemapXml, getBestStoreOffer } from '../utils/seo.ts';
+import { buildSitemapXml, DEFAULT_LAST_PRICE_CHECKED, getBestStoreOffer } from '../utils/seo.ts';
 import { buildAiResearchPrompt, parseAiResearchResponse } from '../utils/aiResearch.ts';
 import {
   clearAllLocalProducts,
@@ -45,15 +49,19 @@ import {
   deleteLocalProduct,
   deleteLocalSubscriber,
   fulfillLocalCustomerRequest,
+  generatePublishedSeedCatalogTsContent,
   importLocalCatalogBackup,
   isLocalAdminConfigured,
   isLocalAdminUnlocked,
+  loadLocalAnalytics,
   loadLocalRequests,
   loadLocalSubscribers,
   lockLocalAdminSession,
+  resetLocalAnalytics,
   saveLocalSettings,
   setupLocalAdminPassword,
   updateLocalProduct,
+  updateLocalTodaysPickPosition,
   verifyLocalAdminPassword,
 } from '../utils/localStore.ts';
 
@@ -68,7 +76,7 @@ interface AdminModalProps {
   onFulfilledUpdated: (fulfilled: PublicFulfilledRequest[]) => void;
 }
 
-type AdminTab = 'form' | 'manage' | 'requests' | 'newsletter' | 'seo';
+type AdminTab = 'form' | 'manage' | 'requests' | 'newsletter' | 'analytics' | 'seo';
 
 type StoreOfferDraftMap = Record<StoreName, { priceUsd: string; affiliateUrl: string }>;
 
@@ -90,6 +98,9 @@ interface ProductFormState {
   originalPriceUsd: string;
   rating: string;
   reviewCount: string;
+  code: string;
+  searchKeywords: string;
+  lastPriceChecked: string;
   imageUrl: string;
   videoUrl: string;
   descriptionEn: string;
@@ -112,6 +123,8 @@ interface ProductFormState {
   isProductOfTheDay: boolean;
   isWeeklyTrend: boolean;
   isEditorsChoice: boolean;
+  isTodaysPick: boolean;
+  todaysPickOrder: '' | '1' | '2' | '3';
 }
 
 function createEmptyForm(): ProductFormState {
@@ -121,7 +134,10 @@ function createEmptyForm(): ProductFormState {
     category: 'smart-home',
     originalPriceUsd: '',
     rating: '4.9',
-    reviewCount: '150',
+    reviewCount: '0',
+    code: '',
+    searchKeywords: '',
+    lastPriceChecked: DEFAULT_LAST_PRICE_CHECKED,
     imageUrl: '',
     videoUrl: '',
     descriptionEn: '',
@@ -144,6 +160,8 @@ function createEmptyForm(): ProductFormState {
     isProductOfTheDay: false,
     isWeeklyTrend: false,
     isEditorsChoice: true,
+    isTodaysPick: false,
+    todaysPickOrder: '',
   };
 }
 
@@ -214,6 +232,9 @@ export function AdminModal({
   const [sitemapCopied, setSitemapCopied] = useState(false);
   const [seoSavedMsg, setSeoSavedMsg] = useState('');
 
+  const [analyticsData, setAnalyticsData] = useState<LocalAnalyticsData>(() => loadLocalAnalytics());
+  const [confirmResetAnalytics, setConfirmResetAnalytics] = useState(false);
+
   useEffect(() => {
     setGscCode(settings.gscVerificationCode);
     setSiteUrl(settings.siteUrl);
@@ -256,14 +277,14 @@ export function AdminModal({
         .slice(0, 3)
         .map((b) => `• ${b}`)
         .join('\n');
-      setBroadcastSubject(`✨ ترشيح نوفا بيكس الذكي: ${selected.nameAr} (أفضل سعر $${best.priceUsd})`);
+      setBroadcastSubject(`✨ ترشيح نوفا بيكس الذكي: ${selected.nameAr} ($${best.priceUsd})`);
       setBroadcastBody(
         `مرحباً،\n\nاخترنا لك اليوم منتجاً عملياً مميزاً لحياتك اليومية من منصة نوفا بيكس (NovaPicks):\n\n` +
           `📌 المنتج: ${selected.nameAr}\n` +
-          `💰 أفضل سعر موثوق حالياً: $${best.priceUsd} عبر ${best.storeName}\n` +
+          `💰 آخر فحص للسعر (${selected.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED}): $${best.priceUsd} عبر ${best.storeName}\n` +
           (imageLink ? `🖼️ رابط صورة المنتج: ${imageLink}\n` : '') +
           `\nأهم الفوائد لحياتك اليومية:\n${bullets || `• ${selected.descriptionAr}`}\n\n` +
-          `🔎 اطلع على المراجعة الكاملة والعيوب الصريحة وطريقة التشغيل ومقارنة الأسعار عبر الرابط المباشر:\n${productLink}\n\n` +
+          `🔎 اطلع على المراجعة الكاملة والعيوب الصريحة وطريقة التشغيل وتحقق من السعر الحالي في صفحة التاجر:\n${productLink}\n\n` +
           `مع تحيات فريق NovaPicks — شعارنا الشفافية والصدق.`
       );
     } else {
@@ -274,15 +295,15 @@ export function AdminModal({
         .map((b) => `• ${b}`)
         .join('\n');
       setBroadcastSubject(
-        `✨ NovaPicks Smart Find: ${selected.nameEn} (Best Price $${best.priceUsd})`
+        `✨ NovaPicks Smart Find: ${selected.nameEn} ($${best.priceUsd})`
       );
       setBroadcastBody(
         `Hi there,\n\nHere is today's handpicked daily-life gadget from NovaPicks:\n\n` +
           `📌 Product: ${selected.nameEn}\n` +
-          `💰 Lowest Verified Price: $${best.priceUsd} on ${best.storeName}\n` +
+          `💰 Last checked (${selected.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED}): $${best.priceUsd} on ${best.storeName} (subject to change)\n` +
           (imageLink ? `🖼️ Product Image: ${imageLink}\n` : '') +
           `\nWhy it helps your daily routine:\n${bullets || `• ${selected.descriptionEn}`}\n\n` +
-          `🔎 Read our full honest review (including cons, setup guide & live store comparison):\n${productLink}\n\n` +
+          `🔎 Read our full honest breakdown (including cons, setup guide & current merchant link):\n${productLink}\n\n` +
           `Transparency & Honesty First,\nThe NovaPicks Team`
       );
     }
@@ -318,6 +339,7 @@ export function AdminModal({
     if (open && token) {
       fetchAdminRequests();
       fetchAdminSubscribers();
+      setAnalyticsData(loadLocalAnalytics());
     }
   }, [open, token]);
 
@@ -442,13 +464,20 @@ export function AdminModal({
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const parsedReviewCount = Number(form.reviewCount);
     const payload = {
       nameEn: form.nameEn,
       nameAr: form.nameAr || form.nameEn,
       category: form.category,
       originalPriceUsd: form.originalPriceUsd ? Number(form.originalPriceUsd) : undefined,
       rating: Number(form.rating) || 4.8,
-      reviewCount: Number(form.reviewCount) || 120,
+      reviewCount:
+        Number.isFinite(parsedReviewCount) && parsedReviewCount > 0
+          ? Math.round(parsedReviewCount)
+          : 0,
+      code: form.code.trim(),
+      searchKeywords: form.searchKeywords.trim(),
+      lastPriceChecked: form.lastPriceChecked.trim() || DEFAULT_LAST_PRICE_CHECKED,
       imageUrl: form.imageUrl,
       videoUrl: form.videoUrl,
       descriptionEn: form.descriptionEn,
@@ -473,6 +502,10 @@ export function AdminModal({
       isProductOfTheDay: form.isProductOfTheDay,
       isWeeklyTrend: form.isWeeklyTrend,
       isEditorsChoice: form.isEditorsChoice,
+      isTodaysPick: Boolean(form.todaysPickOrder) || form.isTodaysPick,
+      todaysPickOrder: form.todaysPickOrder
+        ? (Number(form.todaysPickOrder) as 1 | 2 | 3)
+        : null,
     };
 
     try {
@@ -598,11 +631,21 @@ export function AdminModal({
 
   const handleQuickToggle = async (
     product: Product,
-    field: 'isProductOfTheDay' | 'isWeeklyTrend' | 'isEditorsChoice'
+    field: 'isProductOfTheDay' | 'isWeeklyTrend' | 'isEditorsChoice' | 'isTodaysPick'
   ) => {
     if (!token) return;
     try {
       const nextProducts = await updateLocalProduct(product.id, { [field]: !product[field] });
+      onCatalogUpdated(nextProducts);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSetTodaysPickOrder = async (productId: string, order: 1 | 2 | 3 | null) => {
+    if (!token) return;
+    try {
+      const nextProducts = await updateLocalTodaysPickPosition(productId, order);
       onCatalogUpdated(nextProducts);
     } catch {
       // ignore
@@ -669,6 +712,46 @@ export function AdminModal({
       setBackupFeedback({
         type: 'err',
         msg: lang === 'ar' ? 'تعذر تصدير النسخة الاحتياطية.' : 'Failed to export backup file.',
+      });
+    }
+  };
+
+  const handleExportPublishedSeedCatalog = () => {
+    if (!token) return;
+    try {
+      const exportedAt = new Date().toISOString();
+      const tsContent = generatePublishedSeedCatalogTsContent(products, settings, exportedAt);
+      const blob = new Blob([tsContent], {
+        type: 'text/typescript;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'seedCatalog.ts';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      const picksSummary = ([1, 2, 3] as const)
+        .map((slot) => {
+          const item = products.find((p) => p.todaysPickOrder === slot);
+          return item ? `#${slot} ${item.code ? `[${item.code}] ` : ''}${item.nameEn.slice(0, 24)}` : `#${slot} —`;
+        })
+        .join(', ');
+      setBackupFeedback({
+        type: 'ok',
+        msg:
+          lang === 'ar'
+            ? `✓ تم تصدير seedCatalog.ts جاهز للنشر (${products.length} منتجاً). ارفعه مكان src/data/seedCatalog.ts ليظهر لكل الزوار الجدد فوراً. (${picksSummary})`
+            : `✓ Exported published seedCatalog.ts (${products.length} products). Replace src/data/seedCatalog.ts in your repo to publish live to all fresh browsers. (${picksSummary})`,
+      });
+    } catch {
+      setBackupFeedback({
+        type: 'err',
+        msg:
+          lang === 'ar'
+            ? 'تعذر إنشاء ملف seedCatalog.ts المنشور.'
+            : 'Failed to generate published seedCatalog.ts file.',
       });
     }
   };
@@ -752,7 +835,10 @@ export function AdminModal({
       category: product.category,
       originalPriceUsd: product.originalPriceUsd ? String(product.originalPriceUsd) : '',
       rating: String(product.rating),
-      reviewCount: String(product.reviewCount),
+      reviewCount: String(product.reviewCount || 0),
+      code: product.code || '',
+      searchKeywords: product.searchKeywords || '',
+      lastPriceChecked: product.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED,
       imageUrl: product.imageUrl,
       videoUrl: product.videoUrl || '',
       descriptionEn: product.descriptionEn,
@@ -775,6 +861,13 @@ export function AdminModal({
       isProductOfTheDay: product.isProductOfTheDay,
       isWeeklyTrend: product.isWeeklyTrend,
       isEditorsChoice: product.isEditorsChoice,
+      isTodaysPick: Boolean(product.isTodaysPick) || Boolean(product.todaysPickOrder),
+      todaysPickOrder:
+        product.todaysPickOrder === 1 ||
+        product.todaysPickOrder === 2 ||
+        product.todaysPickOrder === 3
+          ? (String(product.todaysPickOrder) as '1' | '2' | '3')
+          : '',
     });
     setFormFeedback(null);
     setTab('form');
@@ -925,17 +1018,27 @@ export function AdminModal({
 
           <div className="flex items-center gap-2">
             {token && (
-              <button
-                type="button"
-                onClick={() => {
-                  lockLocalAdminSession();
-                  setToken(null);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#0F1938] hover:bg-slate-800 border border-[#D4AF37]/25 text-slate-200 rounded-lg transition-colors cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>{t.logout}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleExportBackup}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#10B981] hover:bg-[#059669] text-[#050A18] rounded-lg transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export Backup (JSON)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    lockLocalAdminSession();
+                    setToken(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#0F1938] hover:bg-slate-800 border border-[#D4AF37]/25 text-slate-200 rounded-lg transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>{t.logout}</span>
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -1079,6 +1182,22 @@ export function AdminModal({
                 >
                   <Globe className="w-3.5 h-3.5" />
                   <span>{t.seoTab}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('analytics');
+                    setConfirmResetAnalytics(false);
+                    setAnalyticsData(loadLocalAnalytics());
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                    tab === 'analytics'
+                      ? 'bg-[#FACC15] text-[#070E22]'
+                      : 'bg-[#070E22] border border-[#D4AF37]/25 text-slate-200 hover:border-[#D4AF37]/60'
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>{t.analyticsTab}</span>
                 </button>
               </div>
 
@@ -1275,16 +1394,75 @@ export function AdminModal({
                     </div>
                   </div>
 
+                  {/* Trust & Smart Search Metadata: Review Count, Last Price Checked, Exact Code & Keywords */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#E5C158] mb-1">
+                        {lang === 'ar' ? 'عدد المراجعات (0 يخفي التقييم)' : 'Review Count (0 hides rating)'}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={form.reviewCount}
+                        onChange={(e) => setForm({ ...form, reviewCount: e.target.value })}
+                        placeholder="0"
+                        className="w-full h-10 px-3 text-sm bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#E5C158] mb-1">
+                        {lang === 'ar' ? 'تاريخ آخر فحص للسعر' : 'Last Price Checked'}
+                      </label>
+                      <input
+                        type="text"
+                        value={form.lastPriceChecked}
+                        onChange={(e) => setForm({ ...form, lastPriceChecked: e.target.value })}
+                        placeholder="Dec 16, 2026"
+                        className="w-full h-10 px-3 text-sm bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#FACC15] mb-1">
+                        {lang === 'ar' ? 'كود البحث المباشر (Code)' : 'Exact Search Code (Optional)'}
+                      </label>
+                      <input
+                        type="text"
+                        value={form.code}
+                        onChange={(e) =>
+                          setForm({ ...form, code: e.target.value.toUpperCase() })
+                        }
+                        placeholder="e.g. VACUUM01, NECK01, SCALE01"
+                        dir="ltr"
+                        className="w-full h-10 px-3 text-sm font-mono bg-[#070E22] text-[#FACC15] border border-[#FACC15]/40 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#E5C158] mb-1">
+                        {lang === 'ar'
+                          ? 'كلمات مفتاحية إضافية (اختياري)'
+                          : 'Extra Keywords (Optional)'}
+                      </label>
+                      <input
+                        type="text"
+                        value={form.searchKeywords}
+                        onChange={(e) => setForm({ ...form, searchKeywords: e.target.value })}
+                        placeholder="cordless stick vacuum, cordless..."
+                        className="w-full h-10 px-3 text-sm bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg"
+                      />
+                    </div>
+                  </div>
+
                   {/* 6 Global Stores Price & Affiliate Link Grid */}
                   <div className="bg-[#070E22]/80 border border-[#D4AF37]/30 rounded-xl p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-xs font-bold text-[#FACC15]">
                         {lang === 'ar'
-                          ? 'مقارنة أسعار المتاجر العالمية (أدخل السعر ورابط العمولة للمتاجر المتوفرة — يختار النظام أقل سعر تلقائياً)'
-                          : 'Global Store Price Comparison (Enter Price & Affiliate URL for available stores — Best Price is auto-detected)'}
+                          ? 'روابط المتاجر والأسعار (أدخل السعر ورابط العمولة للمتاجر المتوفرة فقط)'
+                          : 'Merchant Offers & Prices (Enter Price & Affiliate URL for available stores only)'}
                       </h3>
-                      <span className="text-[11px] font-semibold text-[#10B981]">
-                        {t.bestPriceBadge}
+                      <span className="text-[11px] font-medium text-slate-300">
+                        {t.lastCheckedPrefix} {form.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED}
                       </span>
                     </div>
 
@@ -1555,15 +1733,15 @@ export function AdminModal({
                     </div>
                   </div>
 
-                  {/* Optional Global Expert Review Consensus */}
+                  {/* Optional Buyer & Product Highlights Summary */}
                   <div className="bg-[#070E22]/75 border border-[#D4AF37]/30 rounded-xl p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-[#E5C158] inline-flex items-center gap-1.5">
                         <span aria-hidden="true">🏅</span>
                         <span>
                           {lang === 'ar'
-                            ? 'تقييم الخبراء ومختبرات الفحص العالمية (اختياري — يظهر تلقائياً عند تعبئته)'
-                            : 'Global Expert Review Consensus (Optional — Auto-displays when filled)'}
+                            ? 'ملخص التقييمات ومزايا المنتج (اختياري — يظهر تلقائياً عند تعبئته)'
+                            : 'Buyer & Product Highlights Summary (Optional — Auto-displays when filled)'}
                         </span>
                       </span>
                     </div>
@@ -1572,8 +1750,8 @@ export function AdminModal({
                       <div>
                         <label className="block text-xs font-semibold text-[#E5C158] mb-1">
                           {lang === 'ar'
-                            ? 'اسم المرجع العالمي الموثوق (مثل NYT Wirecutter أو RTINGS Lab)'
-                            : 'Trusted Lab / Reference Name (e.g. NYT Wirecutter, RTINGS Lab)'}
+                            ? 'ملاحظة مرجعية داخلية (لا تُعرض للزوار)'
+                            : 'Internal Reference Note (Not shown publicly)'}
                         </label>
                         <input
                           type="text"
@@ -1655,6 +1833,29 @@ export function AdminModal({
                       <Zap className="w-3.5 h-3.5 text-[#EF4444]" />
                       <span>{t.showInTrendingLabel}</span>
                     </label>
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#FACC15]">
+                      <Sparkles className="w-3.5 h-3.5 text-[#FACC15]" />
+                      <span>
+                        {lang === 'ar' ? 'ترتيب مختارات اليوم:' : "Today's Picks Position:"}
+                      </span>
+                      <select
+                        value={form.todaysPickOrder}
+                        onChange={(e) => {
+                          const val = e.target.value as '' | '1' | '2' | '3';
+                          setForm({
+                            ...form,
+                            todaysPickOrder: val,
+                            isTodaysPick: val !== '',
+                          });
+                        }}
+                        className="h-8 px-2 text-xs font-bold bg-[#070E22] text-[#FACC15] border border-[#D4AF37]/40 rounded-lg cursor-pointer"
+                      >
+                        <option value="">{lang === 'ar' ? 'غير مثبت' : 'Not Pinned'}</option>
+                        <option value="1">{lang === 'ar' ? 'المركز #1' : 'Position #1'}</option>
+                        <option value="2">{lang === 'ar' ? 'المركز #2' : 'Position #2'}</option>
+                        <option value="3">{lang === 'ar' ? 'المركز #3' : 'Position #3'}</option>
+                      </select>
+                    </label>
                     <label className="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
                       <input
                         type="checkbox"
@@ -1721,11 +1922,20 @@ export function AdminModal({
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
+                          onClick={handleExportPublishedSeedCatalog}
+                          className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] text-[#050A18] text-xs font-extrabold shadow-lg shadow-amber-500/20 cursor-pointer transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Export Published Catalog (seedCatalog.ts)</span>
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={handleExportBackup}
                           className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#050A18] text-xs font-bold cursor-pointer transition-colors"
                         >
                           <Download className="w-3.5 h-3.5" />
-                          <span>Export Backup</span>
+                          <span>Export Backup (JSON)</span>
                         </button>
 
                         <label className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold cursor-pointer transition-colors">
@@ -1791,6 +2001,76 @@ export function AdminModal({
                     )}
                   </div>
 
+                  {products.length > 0 && (
+                    <div className="p-4 rounded-xl border border-[#FACC15]/35 bg-[#070E22]/85 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#FACC15] inline-flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>
+                            {lang === 'ar'
+                              ? 'ترتيب عرض «مختارات اليوم» يدوياً (#1، #2، #3)'
+                              : "Manual Today's Picks Order (Positions #1, #2, #3)"}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleExportPublishedSeedCatalog}
+                          className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#FACC15]/15 hover:bg-[#FACC15]/25 border border-[#FACC15]/45 text-[#FACC15] text-[11px] font-bold cursor-pointer transition-colors"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Export Published Catalog (seedCatalog.ts)</span>
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        {([1, 2, 3] as const).map((slot) => {
+                          const assigned = products.find((p) => p.todaysPickOrder === slot);
+                          return (
+                            <div
+                              key={slot}
+                              className="p-2.5 rounded-lg bg-[#0F1938] border border-[#D4AF37]/25 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                                <span className="text-[#FACC15]">#{slot}</span>
+                                {assigned && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleSetTodaysPickOrder(assigned.id, null)}
+                                    className="text-slate-400 hover:text-[#EF4444] cursor-pointer"
+                                  >
+                                    {lang === 'ar' ? 'إزالة' : 'Clear'}
+                                  </button>
+                                )}
+                              </div>
+                              <select
+                                aria-label={`Today's Pick Position #${slot}`}
+                                value={assigned?.id || ''}
+                                onChange={(e) => {
+                                  const selectedId = e.target.value;
+                                  if (selectedId) {
+                                    void handleSetTodaysPickOrder(selectedId, slot);
+                                  } else if (assigned) {
+                                    void handleSetTodaysPickOrder(assigned.id, null);
+                                  }
+                                }}
+                                className="w-full h-9 px-2 text-xs bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg cursor-pointer"
+                              >
+                                <option value="">
+                                  {lang === 'ar' ? '— تلقائي / غير محدد —' : '— Auto / Unassigned —'}
+                                </option>
+                                {products.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.code ? `[${p.code}] ` : ''}
+                                    {lang === 'ar' ? p.nameAr : p.nameEn}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {products.length === 0 ? (
                     <div className="py-10 text-center border border-dashed border-[#D4AF37]/30 rounded-xl bg-[#070E22]/50">
                       <p className="text-sm font-semibold text-[#E5C158]">
@@ -1818,7 +2098,7 @@ export function AdminModal({
                           className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-[#D4AF37]/20 bg-[#070E22]/70"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2 text-xs text-slate-300">
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
                               <span className="font-semibold text-[#10B981]">
                                 {product.storeName}
                               </span>
@@ -1831,6 +2111,14 @@ export function AdminModal({
                                 {(product.storeOffers?.length || 1)}{' '}
                                 {lang === 'ar' ? 'متاجر' : 'stores'}
                               </span>
+                              {product.code && (
+                                <>
+                                  <span>·</span>
+                                  <span className="text-[11px] font-mono font-bold text-[#FACC15]">
+                                    {product.code}
+                                  </span>
+                                </>
+                              )}
                             </div>
                             <p className="text-sm font-semibold text-white truncate">
                               {lang === 'ar' ? product.nameAr : product.nameEn}
@@ -1838,6 +2126,35 @@ export function AdminModal({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <div className="inline-flex items-center rounded-lg border border-slate-700 overflow-hidden bg-[#0F1938]">
+                              {([1, 2, 3] as const).map((slot) => {
+                                const isActiveSlot = product.todaysPickOrder === slot;
+                                return (
+                                  <button
+                                    key={slot}
+                                    type="button"
+                                    onClick={() =>
+                                      void handleSetTodaysPickOrder(
+                                        product.id,
+                                        isActiveSlot ? null : slot
+                                      )
+                                    }
+                                    title={
+                                      lang === 'ar'
+                                        ? `تعيين في مختارات اليوم #${slot}`
+                                        : `Assign to Today's Picks #${slot}`
+                                    }
+                                    className={`px-2 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                                      isActiveSlot
+                                        ? 'bg-[#FACC15] text-[#070E22]'
+                                        : 'text-slate-300 hover:text-[#FACC15]'
+                                    }`}
+                                  >
+                                    #{slot}
+                                  </button>
+                                );
+                              })}
+                            </div>
                             <button
                               type="button"
                               onClick={() => handleQuickToggle(product, 'isProductOfTheDay')}
@@ -2284,7 +2601,227 @@ export function AdminModal({
                 </div>
               )}
 
-              {/* TAB 5: Google Search Console & Sitemap Generator */}
+              {/* TAB 5: Privacy-Friendly Click & UTM Analytics (Local Browser Storage Only) */}
+              {tab === 'analytics' && (
+                <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                    <div>
+                      <h3 className="font-display text-base font-bold text-[#FACC15] flex items-center gap-2">
+                        <BarChart3 className="w-4 h-4 text-[#10B981]" />
+                        <span>{t.analyticsTab}</span>
+                      </h3>
+                      <p className="text-xs text-slate-300 mt-1">
+                        {lang === 'ar'
+                          ? 'يتم تتبع نقرات المتاجر وفتح تفاصيل المنتجات ومصادر الزيارات (UTM) محلياً في المتصفح فقط لحماية خصوصية الزوار.'
+                          : 'Outbound store clicks, product detail opens, and incoming UTM sources (?utm_source=...) are stored locally in this browser only — zero third-party trackers.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAnalyticsData(loadLocalAnalytics());
+                          setConfirmResetAnalytics(false);
+                        }}
+                        className="h-9 px-3 inline-flex items-center gap-1.5 bg-[#0F1938] hover:bg-slate-800 border border-[#D4AF37]/30 text-[#E5C158] text-xs font-semibold rounded-lg cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'تحديث' : 'Refresh'}</span>
+                      </button>
+
+                      {confirmResetAnalytics ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAnalyticsData(resetLocalAnalytics());
+                              setConfirmResetAnalytics(false);
+                            }}
+                            className="h-9 px-3 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg cursor-pointer"
+                          >
+                            {lang === 'ar' ? 'تأكيد المسح' : 'Confirm Reset'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmResetAnalytics(false)}
+                            className="h-9 px-3 bg-[#0F1938] border border-slate-600 text-slate-200 text-xs font-semibold rounded-lg cursor-pointer"
+                          >
+                            {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetAnalytics(true)}
+                          className="h-9 px-3 inline-flex items-center gap-1.5 bg-[#070E22] hover:bg-red-950/60 border border-red-500/35 text-red-300 text-xs font-semibold rounded-lg cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{lang === 'ar' ? 'تصفير الإحصائيات' : 'Reset Stats'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Summary KPI Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                      <p className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                        <MousePointerClick className="w-4 h-4 text-[#EF4444]" />
+                        <span>
+                          {lang === 'ar' ? 'إجمالي نقرات المتاجر' : 'Total Outbound Store Clicks'}
+                        </span>
+                      </p>
+                      <p className="mt-2 font-display text-3xl font-bold text-[#FACC15] tabular-nums">
+                        {analyticsData.totalOutboundClicks.toLocaleString()}
+                      </p>
+                    </div>
+
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                      <p className="text-xs font-medium text-slate-300">
+                        {lang === 'ar' ? 'مرات فتح تفاصيل المنتجات' : 'Product Detail Opens'}
+                      </p>
+                      <p className="mt-2 font-display text-3xl font-bold text-[#10B981] tabular-nums">
+                        {analyticsData.totalDetailOpens.toLocaleString()}
+                      </p>
+                    </div>
+
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                      <p className="text-xs font-medium text-slate-300">
+                        {lang === 'ar' ? 'إجمالي زيارات UTM المسجلة' : 'Tracked UTM Visits'}
+                      </p>
+                      <p className="mt-2 font-display text-3xl font-bold text-[#E5C158] tabular-nums">
+                        {Object.values(analyticsData.utmSources)
+                          .reduce((acc, val) => acc + val, 0)
+                          .toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Incoming UTM Sources & Store Breakdown */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/25 rounded-xl p-4 space-y-3">
+                      <h4 className="text-sm font-bold text-[#E5C158]">
+                        {lang === 'ar' ? 'مصادر الزيارات (UTM Sources)' : 'Incoming UTM Sources'}
+                      </h4>
+                      {Object.keys(analyticsData.utmSources).length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          {lang === 'ar'
+                            ? 'لم يتم رصد روابط UTM بعد (مثال: ?utm_source=instagram أو tiktok).'
+                            : 'No UTM source visits recorded yet (e.g. ?utm_source=instagram, tiktok, youtube, facebook).'}
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {Object.entries(analyticsData.utmSources)
+                            .sort((a, b) => b[1] - a[1])
+                            .map(([source, count]) => (
+                              <div
+                                key={source}
+                                className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[#0F1938]/80 border border-[#D4AF37]/15 text-xs"
+                              >
+                                <span className="font-mono font-semibold text-white">{source}</span>
+                                <span className="font-bold text-[#FACC15] tabular-nums">
+                                  {count.toLocaleString()}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/25 rounded-xl p-4 space-y-3">
+                      <h4 className="text-sm font-bold text-[#E5C158]">
+                        {lang === 'ar' ? 'نقرات المتاجر حسب المنصة' : 'Outbound Clicks by Store'}
+                      </h4>
+                      {Object.keys(analyticsData.storeBreakdown).length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          {lang === 'ar'
+                            ? 'لم يتم تسجيل نقرات على أزرار المتاجر حتى الآن.'
+                            : 'No outbound store clicks recorded yet.'}
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {Object.entries(analyticsData.storeBreakdown)
+                            .sort((a, b) => Number(b[1] || 0) - Number(a[1] || 0))
+                            .map(([storeName, count]) => (
+                              <div
+                                key={storeName}
+                                className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[#0F1938]/80 border border-[#D4AF37]/15 text-xs"
+                              >
+                                <span className="font-semibold text-[#10B981]">{storeName}</span>
+                                <span className="font-bold text-[#FACC15] tabular-nums">
+                                  {Number(count || 0).toLocaleString()}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Top-Clicked Products Table */}
+                  <div className="bg-[#070E22]/85 border border-[#D4AF37]/25 rounded-xl p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-sm font-bold text-[#E5C158]">
+                        {lang === 'ar' ? 'المنتجات الأكثر تفاعلاً ونقراً' : 'Top-Clicked Products'}
+                      </h4>
+                      <span className="text-[11px] text-slate-400">
+                        {lang === 'ar' ? 'آخر تحديث:' : 'Last updated:'}{' '}
+                        {new Date(analyticsData.updatedAt).toLocaleString()}
+                      </span>
+                    </div>
+
+                    {Object.keys(analyticsData.products).length === 0 ? (
+                      <p className="text-xs text-slate-400">
+                        {lang === 'ar'
+                          ? 'ستظهر هنا المنتجات الأكثر نقراً فور تفاعل الزوار مع بطاقات المنتجات.'
+                          : 'Top-clicked products will appear here as visitors open details or click store buttons.'}
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs text-start border-collapse">
+                          <thead>
+                            <tr className="border-b border-[#D4AF37]/20 text-slate-300">
+                              <th className="py-2 px-2 text-start font-semibold">
+                                {lang === 'ar' ? 'المنتج' : 'Product'}
+                              </th>
+                              <th className="py-2 px-2 text-end font-semibold">
+                                {lang === 'ar' ? 'نقرات الشراء' : 'Store Clicks'}
+                              </th>
+                              <th className="py-2 px-2 text-end font-semibold">
+                                {lang === 'ar' ? 'فتح التفاصيل' : 'Detail Opens'}
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/80">
+                            {Object.values(analyticsData.products)
+                              .sort(
+                                (a, b) =>
+                                  b.outboundClicks - a.outboundClicks ||
+                                  b.detailOpens - a.detailOpens
+                              )
+                              .slice(0, 15)
+                              .map((entry) => (
+                                <tr key={entry.productId} className="hover:bg-[#0F1938]/60">
+                                  <td className="py-2.5 px-2 font-medium text-white">
+                                    {lang === 'ar' ? entry.nameAr || entry.nameEn : entry.nameEn}
+                                  </td>
+                                  <td className="py-2.5 px-2 text-end font-bold text-[#FACC15] tabular-nums">
+                                    {entry.outboundClicks.toLocaleString()}
+                                  </td>
+                                  <td className="py-2.5 px-2 text-end font-semibold text-[#10B981] tabular-nums">
+                                    {entry.detailOpens.toLocaleString()}
+                                  </td>
+                                </tr>
+                              ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 6: Google Search Console & Sitemap Generator */}
               {tab === 'seo' && (
                 <div className="space-y-6">
                   <form onSubmit={handleSaveSeoSettings} className="space-y-4">
