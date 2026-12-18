@@ -49,6 +49,7 @@ import {
   deleteLocalProduct,
   deleteLocalSubscriber,
   fulfillLocalCustomerRequest,
+  generatePublishedStoreTsContent,
   importLocalCatalogBackup,
   isLocalAdminConfigured,
   isLocalAdminUnlocked,
@@ -711,6 +712,46 @@ export function AdminModal({
       setBackupFeedback({
         type: 'err',
         msg: lang === 'ar' ? 'تعذر تصدير النسخة الاحتياطية.' : 'Failed to export backup file.',
+      });
+    }
+  };
+
+  const handleExportPublishedStoreTs = () => {
+    if (!token) return;
+    try {
+      const exportedAt = new Date().toISOString();
+      const tsContent = generatePublishedStoreTsContent(products, exportedAt);
+      const blob = new Blob([tsContent], {
+        type: 'text/typescript;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'store.ts';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      const picksSummary = ([1, 2, 3] as const)
+        .map((slot) => {
+          const item = products.find((p) => p.todaysPickOrder === slot);
+          return item ? `#${slot} ${item.code ? `[${item.code}] ` : ''}${item.nameEn.slice(0, 24)}` : `#${slot} —`;
+        })
+        .join(', ');
+      setBackupFeedback({
+        type: 'ok',
+        msg:
+          lang === 'ar'
+            ? `✓ تم تصدير store.ts جاهز للنشر (${products.length} منتجاً). ارفعه مكان src/types/store.ts ليظهر لكل الزوار. (${picksSummary})`
+            : `✓ Exported published store.ts (${products.length} products). Replace src/types/store.ts in your repo to publish live to all visitors. (${picksSummary})`,
+      });
+    } catch {
+      setBackupFeedback({
+        type: 'err',
+        msg:
+          lang === 'ar'
+            ? 'تعذر إنشاء ملف store.ts المنشور.'
+            : 'Failed to generate published store.ts file.',
       });
     }
   };
@@ -1881,6 +1922,15 @@ export function AdminModal({
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
+                          onClick={handleExportPublishedStoreTs}
+                          className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] text-[#050A18] text-xs font-extrabold shadow-lg shadow-amber-500/20 cursor-pointer transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Export Published Catalog (store.ts)</span>
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={handleExportBackup}
                           className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#050A18] text-xs font-bold cursor-pointer transition-colors"
                         >
@@ -1962,6 +2012,14 @@ export function AdminModal({
                               : "Manual Today's Picks Order (Positions #1, #2, #3)"}
                           </span>
                         </span>
+                        <button
+                          type="button"
+                          onClick={handleExportPublishedStoreTs}
+                          className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#FACC15]/15 hover:bg-[#FACC15]/25 border border-[#FACC15]/45 text-[#FACC15] text-[11px] font-bold cursor-pointer transition-colors"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Export Published Catalog (store.ts)</span>
+                        </button>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                         {([1, 2, 3] as const).map((slot) => {

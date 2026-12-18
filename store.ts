@@ -195,3 +195,10 @@ export const CURRENCY_RATES: Record<Currency, { symbol: string; rate: number; co
 
 export const PUBLIC_CATALOG_JSON_URL = '/novapicks-backup-2026-12-10.json';
 export const MIN_AUTO_IMPORT_PRODUCTS = 10;
+
+// Updated when you click "Export Published Catalog (store.ts)" in the Owner Store Console
+// and replace src/types/store.ts with the downloaded file.
+export const PUBLISHED_CATALOG_VERSION = '';
+export const PUBLISHED_SEED_PRODUCTS: Product[] = [];
+export const SEED_PRODUCTS: Product[] = PUBLISHED_SEED_PRODUCTS;
+
