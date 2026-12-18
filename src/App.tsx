@@ -1,7 +1,16 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { GoogleGenAI } from '@google/genai';
 import {
+  PUBLISHED_CATALOG_VERSION as SEED_CATALOG_VERSION,
+  SEED_PRODUCTS as PUBLISHED_SEED_CATALOG_ITEMS,
+} from './data/seedCatalog';
+import {
+  PUBLISHED_CATALOG_VERSION,
+  PUBLISHED_SEED_PRODUCTS,
+} from './types/store';
+import {
   ArrowUpRight,
+  BarChart3,
   Bookmark,
   Check,
   CheckCircle2,
@@ -18,14 +27,17 @@ import {
   Inbox,
   Info,
   KeyRound,
+  Link2,
   Loader2,
   Lock,
   LogOut,
   Mail,
   MessageCircle,
   Minus,
+  MousePointerClick,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Settings,
@@ -37,6 +49,7 @@ import {
   Tag,
   Target,
   Trash2,
+  TrendingUp,
   Upload,
   X,
   Zap,
@@ -96,6 +109,9 @@ export interface Product {
   originalPriceUsd?: number;
   rating: number;
   reviewCount: number;
+  code?: string;
+  searchKeywords?: string;
+  lastPriceChecked?: string;
   storeName: StoreName;
   affiliateUrl: string;
   storeOffers: StoreOffer[];
@@ -111,6 +127,8 @@ export interface Product {
   isProductOfTheDay: boolean;
   isWeeklyTrend: boolean;
   isEditorsChoice: boolean;
+  isTodaysPick?: boolean;
+  todaysPickOrder?: 1 | 2 | 3;
   createdAt: string;
   updatedAt: string;
 }
@@ -151,6 +169,25 @@ export interface SiteSettings {
   gscVerificationCode: string;
   siteUrl: string;
   dealEndsAt: string;
+}
+
+export interface ProductAnalyticsEntry {
+  productId: string;
+  slug: string;
+  nameEn: string;
+  nameAr: string;
+  outboundClicks: number;
+  detailOpens: number;
+  lastActivityAt: string;
+}
+
+export interface LocalAnalyticsData {
+  totalOutboundClicks: number;
+  totalProductOpens: number;
+  utmSources: Record<string, number>;
+  storeClicks: Record<string, number>;
+  products: Record<string, ProductAnalyticsEntry>;
+  updatedAt: string;
 }
 
 export interface CategoryMeta {
@@ -235,7 +272,13 @@ export const COPY: Record<
     };
     productOfDayTitle: string;
     trendingTitle: string;
+    trendingNowTitle: string;
+    trendingNowSubtitle: string;
+    todaysPicksTitle: string;
+    todaysPicksSubtitle: string;
+    pinToTodaysPicksLabel: string;
     trendingTopPicksTitle: string;
+    viewDetails: string;
     showInTrendingLabel: string;
     allFilterShort: string;
     dealEndsIn: string;
@@ -247,6 +290,10 @@ export const COPY: Record<
     trendingTag: string;
     bestPriceBadge: string;
     priceWhenListed: string;
+    lastCheckedPrefix: string;
+    availableAtStore: string;
+    affiliateDisclosureBanner: string;
+    shippingReturnsNotice: string;
     checkPriceCta: string;
     viewDealCta: string;
     comparePrices: string;
@@ -260,8 +307,13 @@ export const COPY: Record<
     shareWhatsapp: string;
     copyLink: string;
     allCategories: string;
+    showAllProducts: string;
+    selectCategoryPrompt: string;
+    copyDirectLink: string;
+    directLinkCopied: string;
     wishlistFilter: string;
     searchPlaceholder: string;
+    noExactClosestTitle: string;
     sortFeatured: string;
     sortRating: string;
     sortPriceAsc: string;
@@ -283,7 +335,11 @@ export const COPY: Record<
     editorialTitle: string;
     editorialBody: string;
     aboutUs: string;
+    contactUs: string;
+    contactBody: string;
     privacyPolicy: string;
+    shippingPolicy: string;
+    shippingPolicyBody: string;
     disclosureTitle: string;
     disclosureBody: string;
     aboutBody: string;
@@ -301,6 +357,7 @@ export const COPY: Record<
     addProductTab: string;
     manageProductsTab: string;
     requestsTab: string;
+    analyticsTab: string;
     seoTab: string;
     logout: string;
     close: string;
@@ -368,7 +425,15 @@ export const COPY: Record<
     },
     productOfDayTitle: 'Product of the Day',
     trendingTitle: 'Hot Trending This Week',
+    trendingNowTitle: "Today's Picks",
+    trendingNowSubtitle:
+      'Smart home & wellness finds — with honest pros and cons. Prices and shipping are confirmed on the store page.',
+    todaysPicksTitle: "Today's Picks",
+    todaysPicksSubtitle:
+      'Smart home & wellness finds — with honest pros and cons. Prices and shipping are confirmed on the store page.',
+    pinToTodaysPicksLabel: "Pin to Today's Picks (max 3)",
     trendingTopPicksTitle: '🔥 Trending & Top Picks',
+    viewDetails: 'View Details',
     showInTrendingLabel: 'Show in Trending (عرض في قسم الترند)',
     allFilterShort: 'All',
     dealEndsIn: '',
@@ -379,28 +444,41 @@ export const COPY: Record<
     editorsChoiceFootnote:
       'NovaPicks Pick is based on value, specs, and buyer ratings at the time of curation.',
     trendingTag: 'Hot Trend',
-    bestPriceBadge: 'Price when listed (subject to change)',
-    priceWhenListed: 'Price when listed (subject to change)',
-    checkPriceCta: 'Check Price on',
-    viewDealCta: 'View Deal on',
+    bestPriceBadge: 'Price subject to change',
+    priceWhenListed: 'Last checked:',
+    lastCheckedPrefix: 'Last checked:',
+    availableAtStore: 'Available at',
+    affiliateDisclosureBanner:
+      'Affiliate disclosure: NovaPicks may earn a commission if you buy through links on this page, at no extra cost to you.',
+    shippingReturnsNotice:
+      'Shipping and returns are handled by the store. Check the delivery estimate and return policy on the store page before ordering.',
+    checkPriceCta: 'Check price on',
+    viewDealCta: 'Check price on',
     comparePrices: 'Merchant Offers',
     priceDisclaimer:
-      "Price when listed (subject to change). Prices and discounts change often, so please check the current price on the merchant's page before you buy.",
+      'Check the current price and shipping on the store page before ordering.',
     fullReview: 'Full Review & All Stores',
-    buyBestNow: 'Check Price on',
-    buyAtStore: 'View Deal on',
+    buyBestNow: 'Check price on',
+    buyAtStore: 'Check price on',
     pinShare: 'Pin / Share',
     copied: 'Link Copied',
     sharePinterest: 'Pin on Pinterest',
     shareWhatsapp: 'Share on WhatsApp',
     copyLink: 'Copy Product Link',
     allCategories: 'All Picks',
+    showAllProducts: 'Show All Products',
+    selectCategoryPrompt:
+      'Select a category above to browse filtered picks, or click "Show All Products" to view the entire catalog.',
+    copyDirectLink: 'Copy Direct Product Link',
+    directLinkCopied: 'Direct Link Copied!',
     wishlistFilter: 'Wishlist',
-    searchPlaceholder: 'Search smart home, kitchen, travel gear, smartphones, pets or store...',
+    searchPlaceholder:
+      'Search products, codes (e.g. VACUUM01), cordless vacuum, neck massager...',
+    noExactClosestTitle: 'No exact match yet. Here are the closest picks:',
     sortFeatured: 'Featured First',
     sortRating: 'Top Rated',
-    sortPriceAsc: 'Listed Price: Low to High',
-    sortPriceDesc: 'Listed Price: High to Low',
+    sortPriceAsc: 'Price: Low to High',
+    sortPriceDesc: 'Price: High to Low',
     resultsCount: 'curated picks',
     noResultsTitle: 'No matching products found',
     noResultsDesc: 'Try a different keyword, clear your wishlist filter, or reset categories.',
@@ -415,19 +493,25 @@ export const COPY: Record<
     setupGuideLabel: 'How It Works & Setup Guide',
     globalStoreComparison: 'Available Merchant Offers',
     lowestVerified:
-      "Price when listed (subject to change) — check the current price on the merchant's page before you buy.",
+      'Prices and shipping are confirmed on the store page before ordering.',
     editorialTitle: 'Independently curated picks with honest product breakdowns',
     editorialBody:
-      'We pick and explain products so you can decide faster. Each recommendation links to major retail marketplaces such as Amazon, eBay, AliExpress, Temu, and Walmart—prices and discounts change often, so always verify the current price on the merchant’s page before buying.',
-    aboutUs: 'About Us',
+      "We pick and explain products so you can decide faster. Prices and discounts change often, so always verify the current price on the merchant's page before buying.",
+    aboutUs: 'About NovaPicks',
+    contactUs: 'Contact',
+    contactBody:
+      'Have a product suggestion, broken link report, or question about one of our picks? Use the "Request Any Product" form near the bottom of the homepage or reach our team directly by email at support@novapicks.store. NovaPicks is an independent curation guide—if you need support with an existing order, delivery tracking, or return, please contact the merchant store where you completed your checkout.',
     privacyPolicy: 'Privacy Policy',
+    shippingPolicy: 'Shipping & Returns',
+    shippingPolicyBody:
+      'NovaPicks does not sell, pack, or ship products directly, and we never process payments. All orders, shipping timelines, delivery fees, warranties, and return/refund policies are handled exclusively by the respective merchant store where you place your order. Please verify the current price, shipping estimate, and return terms on the merchant store page before checking out.',
     disclosureTitle: 'Affiliate Disclosure',
     disclosureBody:
-      'NovaPicks is reader-supported. When you buy through links on our site, we may earn an affiliate commission at no extra cost to you. Listed prices reflect the amount observed at the time of listing and may change on the merchant’s page.',
+      'NovaPicks is reader-supported. When you buy through links on our site, we may earn an affiliate commission at no extra cost to you. NovaPicks curates smart home & wellness finds with honest pros and cons and does not sell products directly—all orders, shipping, and returns are handled by the respective merchant stores.',
     aboutBody:
-      'NovaPicks is an independent product curation and buyer-guide hub dedicated to saving shoppers hours of research. We pick and explain smart home hardware, kitchen tools, travel gear, mobile tech, and pet essentials—highlighting pros, potential drawbacks, setup tips, and merchant links so you can decide faster.',
+      'NovaPicks is an independent curation and product-research guide focused on smart home & wellness finds, complete with honest pros, potential drawbacks, and setup notes so you can decide faster. NovaPicks does not sell products directly; orders, payments, shipping, and returns are handled directly by the respective merchant stores.',
     privacyBody:
-      'NovaPicks respects your privacy. Your Wishlist favorites and language/currency preferences remain stored locally on your device. Outbound store links carry standard affiliate referral parameters to partner retail marketplaces (Amazon, eBay, AliExpress, Temu, Walmart). We do not sell personal data to third parties.',
+      'NovaPicks respects your privacy. Your Wishlist favorites, language/currency preferences, and lightweight click/UTM stats remain stored locally in your browser. If you submit the product request or newsletter form, only the details you type are sent via Web3Forms to fulfill your request. We do not sell or share personal data with third parties.',
     copyright: '© 2026 NovaPicks. Curated Smart Picks & Honest Product Guides.',
     adminTitle: 'Owner Store Console',
     adminSetupTitle: 'Claim Owner Password',
@@ -442,12 +526,13 @@ export const COPY: Record<
     addProductTab: 'Add Product',
     manageProductsTab: 'Catalog',
     requestsTab: 'Customer Requests',
+    analyticsTab: 'Click & Traffic Analytics',
     seoTab: 'SEO & Sitemap',
     logout: 'Lock',
     close: 'Close',
     conciergeTitle: '🎯 Request Any Product — Register for Free & Let Us Help Track It Down!',
     conciergeSubtitle:
-      'Tell us what gadget or gear you want. Join for free and our curation team will search Amazon, eBay, AliExpress, Temu, and Walmart for matching options.',
+      'Tell us what gadget or gear you want. Join for free and our curation team will search active partner marketplaces for matching options.',
     conciergeNameLabel: 'Your Name',
     conciergeEmailLabel: 'Email (Free Registration)',
     conciergeProductLabel: 'Product Name or Specs',
@@ -513,7 +598,15 @@ export const COPY: Record<
     },
     productOfDayTitle: 'منتج اليوم',
     trendingTitle: 'تريند الأسبوع الساخن',
+    trendingNowTitle: 'مختارات اليوم',
+    trendingNowSubtitle:
+      'منتجات ذكية ومختارة للمنزل والراحة اليومية — مع عرض المميزات والعيوب بصدق. يتم تأكيد الأسعار والشحن في صفحة المتجر.',
+    todaysPicksTitle: 'مختارات اليوم',
+    todaysPicksSubtitle:
+      'منتجات ذكية ومختارة للمنزل والراحة اليومية — مع عرض المميزات والعيوب بصدق. يتم تأكيد الأسعار والشحن في صفحة المتجر.',
+    pinToTodaysPicksLabel: 'تثبيت في مختارات اليوم (بحد أقصى 3)',
     trendingTopPicksTitle: '🔥 المنتجات الرائجة والمختارة',
+    viewDetails: 'عرض التفاصيل',
     showInTrendingLabel: 'عرض في قسم الترند (Show in Trending)',
     allFilterShort: 'الكل',
     dealEndsIn: '',
@@ -524,28 +617,41 @@ export const COPY: Record<
     editorsChoiceFootnote:
       'يعتمد «ترشيح نوفا بيكس» على القيمة والمواصفات وتقييمات المشترين وقت الاختيار.',
     trendingTag: 'تريند ساخن',
-    bestPriceBadge: 'السعر وقت الإدراج (قابل للتغيير)',
-    priceWhenListed: 'السعر وقت الإدراج (قابل للتغيير)',
+    bestPriceBadge: 'السعر قابل للتغيير',
+    priceWhenListed: 'آخر فحص:',
+    lastCheckedPrefix: 'آخر فحص:',
+    availableAtStore: 'متوفر في',
+    affiliateDisclosureBanner:
+      'إفصاح الشراكة: قد تحصل نوفا بيكس على عمولة إذا قمت بالشراء عبر الروابط في هذه الصفحة، دون أي تكلفة إضافية عليك.',
+    shippingReturnsNotice:
+      'يتم الشحن والاسترجاع مباشرة عبر المتجر. يرجى التحقق من مدة التوصيل وسياسة الإرجاع في صفحة المتجر قبل إتمام الطلب.',
     checkPriceCta: 'تحقق من السعر في',
-    viewDealCta: 'عرض المنتج في',
+    viewDealCta: 'تحقق من السعر في',
     comparePrices: 'عروض المتاجر',
     priceDisclaimer:
-      'السعر وقت الإدراج (قابل للتغيير). الأسعار والخصومات تتغير باستمرار، فتحقق من السعر الحالي في صفحة التاجر قبل الشراء.',
+      'تحقق من السعر الحالي وتكلفة الشحن في صفحة المتجر قبل إتمام الطلب.',
     fullReview: 'المراجعة الكاملة وجميع المتاجر',
     buyBestNow: 'تحقق من السعر في',
-    buyAtStore: 'عرض المنتج في',
+    buyAtStore: 'تحقق من السعر في',
     pinShare: 'حفظ / مشاركة',
     copied: 'تم نسخ الرابط',
     sharePinterest: 'حفظ على Pinterest',
     shareWhatsapp: 'مشاركة عبر واتساب',
     copyLink: 'نسخ رابط المنتج',
     allCategories: 'كل الترشيحات',
+    showAllProducts: 'عرض جميع المنتجات',
+    selectCategoryPrompt:
+      'اختر قسماً من الأعلى لتصفح المنتجات، أو اضغط «عرض جميع المنتجات» لإظهار الكتالوج بالكامل.',
+    copyDirectLink: 'نسخ رابط المنتج المباشر',
+    directLinkCopied: 'تم نسخ الرابط المباشر!',
     wishlistFilter: 'المفضلة',
-    searchPlaceholder: 'ابحث في المنزل الذكي، المطبخ، السفر، الهواتف، الحيوانات أو المتجر...',
+    searchPlaceholder:
+      'ابحث عن منتج أو كود (مثل VACUUM01) أو مكنسة لاسلكية أو مدلك رقبة...',
+    noExactClosestTitle: 'لا توجد نتيجة مطابقة تماماً حتى الآن. إليك أقرب الترشيحات:',
     sortFeatured: 'الأكثر تميزاً',
     sortRating: 'الأعلى تقييماً',
-    sortPriceAsc: 'السعر المدرج: من الأقل',
-    sortPriceDesc: 'السعر المدرج: من الأعلى',
+    sortPriceAsc: 'السعر: من الأقل',
+    sortPriceDesc: 'السعر: من الأعلى',
     resultsCount: 'منتجات مختارة',
     noResultsTitle: 'لم يتم العثور على منتجات مطابقة',
     noResultsDesc: 'جرّب كلمة بحث أخرى أو قم بإلغاء تصفية المفضلة والأقسام.',
@@ -560,19 +666,25 @@ export const COPY: Record<
     setupGuideLabel: 'طريقة التشغيل والاستخدام الصحيح',
     globalStoreComparison: 'عروض المتاجر المتوفرة',
     lowestVerified:
-      'السعر وقت الإدراج (قابل للتغيير) — تحقق من السعر الحالي في صفحة التاجر قبل الشراء.',
+      'يتم تأكيد السعر وتكلفة الشحن في صفحة المتجر قبل إتمام الطلب.',
     editorialTitle: 'منتجات مختارة بعناية مع شروحات شفافة لمساعدتك على القرار',
     editorialBody:
-      'ننتقي المنتجات ونشرح مزاياها وعيوبها لتقرر بسرعة عبر متاجر مثل Amazon و eBay و AliExpress و Temu و Walmart. الأسعار والخصومات تتغير باستمرار، فتحقق دائماً من السعر الحالي في صفحة التاجر قبل الشراء.',
-    aboutUs: 'من نحن',
+      'ننتقي المنتجات ونشرح مزاياها وعيوبها لتقرر بسرعة. الأسعار والخصومات تتغير باستمرار، فتحقق دائماً من السعر الحالي في صفحة التاجر قبل الشراء.',
+    aboutUs: 'عن نوفا بيكس',
+    contactUs: 'تواصل معنا',
+    contactBody:
+      'هل لديك اقتراح لمنتج أو ملاحظة حول أحد الروابط؟ يمكنك استخدام نموذج «اطلب أي منتج» أسفل الصفحة الرئيسية أو مراسلتنا عبر البريد الإلكتروني support@novapicks.store. نوفا بيكس منصة ترشيح ومراجعات مستقلة ولا تبيع مباشرة؛ لمتابعة الطلبات أو الشحن أو الاسترجاع يرجى التواصل مع المتجر الذي أتممت الشراء منه.',
     privacyPolicy: 'سياسة الخصوصية',
-    disclosureTitle: 'إفصاح التسويق بالعمولة',
+    shippingPolicy: 'الشحن والاسترجاع',
+    shippingPolicyBody:
+      'منصة نوفا بيكس لا تبيع المنتجات مباشرة ولا تعالج المدفوعات ولا تقوم بالشحن. تتم جميع الطلبات وعمليات الدفع والتوصيل والضمان والاسترجاع مباشرة عبر المتاجر المعنية. يرجى مراجعة السعر وتكلفة الشحن وسياسة الإرجاع في صفحة التاجر قبل الشراء.',
+    disclosureTitle: 'إفصاح الشراكة',
     disclosureBody:
-      'منصة نوفا بيكس مدعومة من القرّاء. عند شرائك عبر الروابط الموجودة في موقعنا، قد نحصل على عمولة تسويق بالعمولة دون أي تكلفة إضافية عليك. الأسعار المعروضة هي وقت الإدراج وقد تتغير في صفحة التاجر.',
+      'منصة نوفا بيكس مدعومة من القرّاء. عند شرائك عبر الروابط في موقعنا، قد نحصل على عمولة دون أي تكلفة إضافية عليك. نوفا بيكس تنتقي منتجات المنزل الذكي والعناية مع عرض المزايا والعيوب ولا تبيع مباشرة؛ الطلبات والشحن والاسترجاع تتم عبر المتاجر المختصة.',
     aboutBody:
-      'نوفا بيكس منصة مستقلة لانتقاء المنتجات وشرح مزاياها وعيوبها بوضوح لتوفير وقت البحث على المتسوقين، مع توفير روابط مباشرة لمتاجر التجزئة العالمية لتتحقق من السعر الحالي بنفسك قبل الشراء.',
+      'نوفا بيكس منصة مستقلة لانتقاء منتجات المنزل الذكي والعناية الشخصية، نعرض فيها المزايا والعيوب بصدق مع خطوات التشغيل لتقرر بسرعة. نوفا بيكس لا تبيع المنتجات مباشرة؛ تتم جميع الطلبات والشحن والاسترجاع مباشرة عبر المتاجر الشريكة.',
     privacyBody:
-      'تحترم منصة نوفا بيكس خصوصيتك؛ يتم حفظ قائمة المفضلة وتفضيلات اللغة والعملة محلياً على جهازك فقط. روابط الشراء توجهك لمتاجر البيع الفردي العالمية الشريكة مع معرف الإحالة دون بيع أو مشاركة أي بيانات شخصية.',
+      'تحترم نوفا بيكس خصوصيتك؛ يتم حفظ قائمة المفضلة وتفضيلات اللغة والعملة وإحصائيات النقرات ومصادر الزيارات محلياً في متصفحك فقط، ولا نبيع أو نشارك أي بيانات شخصية مع جهات خارجية.',
     copyright: '© 2026 نوفا بيكس — NovaPicks. منتجات مختارة وشروحات صادقة.',
     adminTitle: 'لوحة تحكم المالك السرية',
     adminSetupTitle: 'إعداد كلمة مرور المالك',
@@ -587,13 +699,14 @@ export const COPY: Record<
     addProductTab: 'إضافة منتج',
     manageProductsTab: 'إدارة المنتجات',
     requestsTab: '📩 طلبات الزوار',
+    analyticsTab: 'إحصائيات النقرات والزيارات',
     seoTab: 'الـ SEO وخريطة الموقع',
     logout: 'قفل',
     close: 'إغلاق',
     conciergeTitle:
       '🎯 اطلب أي منتج تريده — سجّل مجاناً وسنساعدك في البحث عنه عبر المتاجر العالمية!',
     conciergeSubtitle:
-      'سجّل مجاناً واكتب اسم المنتج وميزانيتك، وسينظر فريقنا في Amazon و eBay و AliExpress و Temu و Walmart لتوفير رابط مناسب.',
+      'سجّل مجاناً واكتب اسم المنتج وميزانيتك، وسينظر فريقنا في المتاجر الشريكة المتاحة لتوفير رابط مناسب.',
     conciergeNameLabel: 'الاسم الكامل',
     conciergeEmailLabel: 'البريد الإلكتروني (تسجيل مجاني)',
     conciergeProductLabel: 'اسم المنتج أو مواصفاته',
@@ -607,7 +720,7 @@ export const COPY: Record<
       'أحدث المنتجات التي وفرنا روابطها بناءً على طلبات المتسوقين (الأسعار قابلة للتغيير)',
     requestedBy: 'بطلب من',
     targetBudget: 'الميزانية',
-    foundBestPrice: 'السعر وقت الإدراج',
+    foundBestPrice: 'السعر المفحوص',
     cheaperAltBtn: '💸 بدائل اقتصادية مشابهة',
     premiumAltBtn: '👑 نسخ احترافية أعلى',
     priceAlternativesLabel: 'بدائل الفئات السعرية',
@@ -1222,6 +1335,307 @@ export function getBestStoreOffer(product: Product): StoreOffer {
   return getSortedStoreOffers(product)[0];
 }
 
+export function getDirectProductUrl(product: Product, siteUrl?: string): string {
+  const base =
+    siteUrl && siteUrl.trim()
+      ? siteUrl.trim().replace(/\/+$/, '')
+      : typeof window !== 'undefined'
+        ? window.location.origin
+        : 'https://novapicks.pages.dev';
+  return `${base}/?product=${encodeURIComponent(product.id)}`;
+}
+
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // fallback below
+    }
+  }
+  if (typeof document !== 'undefined') {
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export const DEFAULT_LAST_PRICE_CHECKED = 'Dec 16, 2026';
+
+export function getLastPriceChecked(product?: Pick<Product, 'lastPriceChecked'> | null): string {
+  const val = product?.lastPriceChecked?.trim();
+  return val || DEFAULT_LAST_PRICE_CHECKED;
+}
+
+export function normalizeProductCode(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().toUpperCase().replace(/[\s-]+/g, '');
+}
+
+export function isExcludedFromDefaultTodaysPicks(product: Product): boolean {
+  const haystack = `${product.nameEn} ${product.nameAr} ${product.slug}`.toLowerCase();
+  return (
+    /\btv\s*stand\b/.test(haystack) ||
+    /\bmini\s*fridge\b/.test(haystack) ||
+    /\belectric\s*hot\s*pot\b/.test(haystack) ||
+    /\bhot\s*pot\b/.test(haystack) ||
+    haystack.includes('حامل تلفزيون') ||
+    haystack.includes('ثلاجة صغيرة') ||
+    haystack.includes('قدر كهربائي')
+  );
+}
+
+export function getActiveCatalogStores(products: Product[]): StoreName[] {
+  const counts = new Map<StoreName, number>();
+  for (const product of products) {
+    const offers = getSortedStoreOffers(product);
+    for (const offer of offers) {
+      if (typeof offer.affiliateUrl === 'string' && /^https?:\/\//i.test(offer.affiliateUrl.trim())) {
+        counts.set(offer.storeName, (counts.get(offer.storeName) || 0) + 1);
+      }
+    }
+  }
+  return GLOBAL_STORES.filter((store) => (counts.get(store) || 0) > 0).sort(
+    (a, b) => (counts.get(b) || 0) - (counts.get(a) || 0)
+  );
+}
+
+const SEARCH_SYNONYM_GROUPS: string[][] = [
+  ['cordless vacuum', 'stick vacuum', 'handheld vacuum', 'vacuum cleaner', 'مكنسة لاسلكية', 'مكنسة'],
+  ['neck massager', 'shoulder massager', 'cervical massager', 'shiatsu massager', 'مدلك رقبة', 'مساج'],
+  ['smart scale', 'body scale', 'weight scale', 'digital scale', 'ميزان ذكي'],
+  ['doorbell', 'video doorbell', 'smart doorbell', 'camera doorbell', 'جرس ذكي'],
+  ['charger', 'charging station', 'power bank', 'magsafe', 'wireless charger', 'شاحن'],
+  ['hydroponic', 'planter', 'herb garden', 'grow light', 'زراعة مائية'],
+  ['pet', 'dog', 'cat', 'feeder', 'fountain', 'grooming', 'litter', 'حيوانات'],
+  ['coffee', 'espresso', 'kettle', 'blender', 'kitchen', 'air fryer', 'مطبخ'],
+  ['camping', 'travel', 'luggage', 'backpack', 'portable', 'lantern', 'سفر', 'تخييم'],
+];
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function containsWholeTerm(haystack: string, term: string): boolean {
+  if (!term) return false;
+  if (/^[a-z0-9\s-]+$/i.test(term)) {
+    const pattern = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(term)}(?:$|[^a-z0-9])`, 'i');
+    return pattern.test(haystack);
+  }
+  return haystack.includes(term);
+}
+
+function expandSearchQueryTerms(rawQuery: string): { tokens: string[]; phrases: string[] } {
+  const normalized = rawQuery.trim().toLowerCase();
+  if (!normalized) return { tokens: [], phrases: [] };
+
+  const baseTokens = normalized
+    .split(/[\s,;|/\\+]+/)
+    .map((tok) => tok.trim())
+    .filter((tok) => tok.length > 0);
+
+  const phrases = new Set<string>([normalized]);
+  const tokens = new Set<string>(baseTokens);
+
+  for (const group of SEARCH_SYNONYM_GROUPS) {
+    const matched = group.some(
+      (syn) => normalized.includes(syn) || baseTokens.some((tok) => tok.length >= 3 && syn.includes(tok))
+    );
+    if (matched) {
+      for (const syn of group) {
+        phrases.add(syn);
+        for (const sub of syn.split(/\s+/)) {
+          if (sub.length >= 2) tokens.add(sub);
+        }
+      }
+    }
+  }
+
+  return { tokens: [...tokens], phrases: [...phrases] };
+}
+
+export interface SearchCatalogResult {
+  matches: Product[];
+  closestPicks: Product[];
+  usedFallback: boolean;
+}
+
+export function searchCatalogProducts(products: Product[], rawQuery: string): SearchCatalogResult {
+  const normalized = rawQuery.trim().toLowerCase();
+  if (!normalized) {
+    return { matches: products, closestPicks: [], usedFallback: false };
+  }
+
+  const normalizedCodeQuery = normalizeProductCode(rawQuery);
+  const hasExactCodeMatch =
+    normalizedCodeQuery.length > 0 &&
+    products.some(
+      (p) =>
+        normalizeProductCode(p.code) === normalizedCodeQuery ||
+        (p.searchKeywords || '')
+          .split(/[\s,;|]+/)
+          .some((k) => normalizeProductCode(k) === normalizedCodeQuery)
+    );
+  const looksLikeProductCode = /^[A-Z]{2,}\d+[A-Z0-9]*$/.test(normalizedCodeQuery);
+
+  // Strict code-query isolation: exact normalized code ranks #1 (+10000) and never leaks substring matches
+  if (hasExactCodeMatch || looksLikeProductCode) {
+    const codeMatches: Array<{ product: Product; index: number; score: number }> = [];
+    products.forEach((p, index) => {
+      const productCode = normalizeProductCode(p.code);
+      const keywordTokens = (p.searchKeywords || '')
+        .split(/[\s,;|]+/)
+        .map((k) => normalizeProductCode(k))
+        .filter(Boolean);
+
+      if (productCode && productCode === normalizedCodeQuery) {
+        codeMatches.push({ product: p, index, score: 10000 });
+      } else if (keywordTokens.includes(normalizedCodeQuery)) {
+        codeMatches.push({ product: p, index, score: 5000 });
+      }
+    });
+
+    if (codeMatches.length > 0) {
+      codeMatches.sort((a, b) => b.score - a.score || a.index - b.index);
+      return {
+        matches: codeMatches.map((e) => e.product),
+        closestPicks: [],
+        usedFallback: false,
+      };
+    }
+
+    const fallback = products
+      .filter((p) => !isExcludedFromDefaultTodaysPicks(p))
+      .slice(0, 3);
+    return {
+      matches: [],
+      closestPicks: fallback.length > 0 ? fallback : products.slice(0, 3),
+      usedFallback: true,
+    };
+  }
+
+  const { tokens, phrases } = expandSearchQueryTerms(normalized);
+  const directTokens = normalized
+    .split(/[\s,;|/\\+]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const scored = products.map((p, index) => {
+    const catMeta = CATEGORIES.find((c) => c.id === p.category);
+    const storeNames = (p.storeOffers || []).map((o) => o.storeName.toLowerCase()).join(' ');
+    const codeText = `${p.code || ''} ${p.searchKeywords || ''}`.toLowerCase();
+    const titleOnlyText = `${p.nameEn} ${p.nameAr}`.toLowerCase();
+    const titleText = `${p.nameEn} ${p.nameAr} ${p.slug} ${p.id}`.toLowerCase();
+    const categoryText = catMeta
+      ? `${catMeta.id} ${catMeta.labelEn} ${catMeta.labelAr} ${catMeta.shortEn} ${catMeta.shortAr}`.toLowerCase()
+      : p.category.toLowerCase();
+    const bodyText = [
+      p.descriptionEn,
+      p.descriptionAr,
+      p.whyPickedEn,
+      p.whyPickedAr,
+      ...(p.prosEn || []),
+      ...(p.prosAr || []),
+      ...(p.consEn || []),
+      ...(p.consAr || []),
+      ...(p.highlightsEn || []),
+      ...(p.highlightsAr || []),
+      p.storeName,
+      storeNames,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+
+    const fullText = `${codeText} ${titleText} ${categoryText} ${bodyText}`;
+
+    let score = 0;
+
+    if (titleOnlyText.includes(normalized)) {
+      score += 90;
+    } else if (bodyText.includes(normalized)) {
+      score += 35;
+    }
+
+    for (const phrase of phrases) {
+      if (phrase !== normalized && titleOnlyText.includes(phrase)) {
+        score += 45;
+      } else if (phrase !== normalized && fullText.includes(phrase)) {
+        score += 25;
+      }
+    }
+
+    let directTokenHits = 0;
+    for (const tok of directTokens) {
+      if (containsWholeTerm(titleOnlyText, tok)) {
+        score += 35;
+        directTokenHits += 1;
+      } else if (containsWholeTerm(codeText, tok)) {
+        score += 25;
+        directTokenHits += 1;
+      } else if (containsWholeTerm(`${categoryText} ${bodyText}`, tok)) {
+        score += 12;
+        directTokenHits += 1;
+      } else if (titleOnlyText.includes(tok) && tok.length >= 5) {
+        score += 10;
+        directTokenHits += 1;
+      }
+    }
+
+    for (const tok of tokens) {
+      if (!directTokens.includes(tok) && containsWholeTerm(fullText, tok)) {
+        score += 6;
+      }
+    }
+
+    const isExactMatch =
+      score >= 45 ||
+      (directTokens.length > 0 && directTokenHits === directTokens.length);
+
+    return { product: p, index, score, isExactMatch };
+  });
+
+  const exactMatches = scored
+    .filter((item) => item.isExactMatch)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map((item) => item.product);
+
+  if (exactMatches.length > 0) {
+    return { matches: exactMatches, closestPicks: [], usedFallback: false };
+  }
+
+  const partialMatches = scored
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, 3)
+    .map((item) => item.product);
+
+  const closestPicks =
+    partialMatches.length >= 3
+      ? partialMatches
+      : [
+          ...partialMatches,
+          ...products.filter(
+            (p) => !partialMatches.some((m) => m.id === p.id) && !isExcludedFromDefaultTodaysPicks(p)
+          ),
+        ].slice(0, 3);
+
+  return { matches: [], closestPicks, usedFallback: true };
+}
+
 export function buildSitemapXml(baseUrl: string, products: Product[]): string {
   const normalized = (baseUrl || window.location.origin).replace(/\/+$/, '');
   const today = new Date().toISOString().split('T')[0];
@@ -1266,44 +1680,47 @@ export function buildJsonLdSchema(products: Product[], lang: Language, baseUrl: 
           const offers = getSortedStoreOffers(product);
           const best = offers[0];
           const highest = offers[offers.length - 1];
+          const itemPayload: Record<string, unknown> = {
+            '@type': 'Product',
+            name: lang === 'ar' ? product.nameAr : product.nameEn,
+            description: lang === 'ar' ? product.descriptionAr : product.descriptionEn,
+            image: product.imageUrl
+              ? product.imageUrl.startsWith('http')
+                ? product.imageUrl
+                : `${origin}${product.imageUrl}`
+              : undefined,
+            url: `${origin}/?product=${encodeURIComponent(product.slug)}`,
+            brand: {
+              '@type': 'Brand',
+              name: best.storeName,
+            },
+            offers: {
+              '@type': 'AggregateOffer',
+              priceCurrency: 'USD',
+              lowPrice: best.priceUsd.toFixed(2),
+              highPrice: highest.priceUsd.toFixed(2),
+              offerCount: offers.length,
+              offers: offers.map((o) => ({
+                '@type': 'Offer',
+                seller: { '@type': 'Organization', name: o.storeName },
+                priceCurrency: 'USD',
+                price: o.priceUsd.toFixed(2),
+                availability: 'https://schema.org/InStock',
+                url: o.affiliateUrl,
+              })),
+            },
+          };
+          if (product.reviewCount > 0) {
+            itemPayload.aggregateRating = {
+              '@type': 'AggregateRating',
+              ratingValue: product.rating.toFixed(1),
+              reviewCount: product.reviewCount,
+            };
+          }
           return {
             '@type': 'ListItem',
             position: index + 1,
-            item: {
-              '@type': 'Product',
-              name: lang === 'ar' ? product.nameAr : product.nameEn,
-              description: lang === 'ar' ? product.descriptionAr : product.descriptionEn,
-              image: product.imageUrl
-                ? product.imageUrl.startsWith('http')
-                  ? product.imageUrl
-                  : `${origin}${product.imageUrl}`
-                : undefined,
-              url: `${origin}/?product=${encodeURIComponent(product.slug)}`,
-              brand: {
-                '@type': 'Brand',
-                name: best.storeName,
-              },
-              aggregateRating: {
-                '@type': 'AggregateRating',
-                ratingValue: product.rating.toFixed(1),
-                reviewCount: product.reviewCount,
-              },
-              offers: {
-                '@type': 'AggregateOffer',
-                priceCurrency: 'USD',
-                lowPrice: best.priceUsd.toFixed(2),
-                highPrice: highest.priceUsd.toFixed(2),
-                offerCount: offers.length,
-                offers: offers.map((o) => ({
-                  '@type': 'Offer',
-                  seller: { '@type': 'Organization', name: o.storeName },
-                  priceCurrency: 'USD',
-                  price: o.priceUsd.toFixed(2),
-                  availability: 'https://schema.org/InStock',
-                  url: o.affiliateUrl,
-                })),
-              },
-            },
+            item: itemPayload,
           };
         }),
       },
@@ -1774,6 +2191,39 @@ function parseStringList(raw: unknown, max = 6): string[] {
   return [];
 }
 
+function inferInitialProductCode(p: {
+  code?: unknown;
+  nameEn?: unknown;
+  slug?: unknown;
+}): string | undefined {
+  if (typeof p.code === 'string') {
+    const cleaned = normalizeProductCode(p.code);
+    return cleaned || undefined;
+  }
+  const haystack = `${typeof p.nameEn === 'string' ? p.nameEn : ''} ${
+    typeof p.slug === 'string' ? p.slug : ''
+  }`.toLowerCase();
+  if (haystack.includes('laresar') && haystack.includes('vacuum')) {
+    return 'VACUUM01';
+  }
+  if (
+    haystack.includes('neck') &&
+    haystack.includes('massager') &&
+    (haystack.includes('shoulder') || haystack.includes('shiatsu'))
+  ) {
+    return 'NECK01';
+  }
+  if (haystack.includes('icomon') && haystack.includes('scale')) {
+    return 'SCALE01';
+  }
+  return undefined;
+}
+
+function normalizeTodaysPickOrder(raw: unknown): 1 | 2 | 3 | undefined {
+  const n = Number(raw);
+  return n === 1 || n === 2 || n === 3 ? n : undefined;
+}
+
 function normalizeProduct(p: Partial<Product>): Product {
   const rawAny = p as Partial<Product> & {
     offers?: unknown;
@@ -1849,7 +2299,7 @@ function normalizeProduct(p: Partial<Product>): Product {
   const reviewCount =
     Number.isFinite(parsedReviewCount) && parsedReviewCount > 0
       ? Math.round(parsedReviewCount)
-      : 120;
+      : 0;
 
   const prosEn = parseStringList(p.prosEn, 6);
   const prosAr = parseStringList(p.prosAr, 6);
@@ -1895,6 +2345,13 @@ function normalizeProduct(p: Partial<Product>): Product {
         : undefined,
     rating,
     reviewCount,
+    code: inferInitialProductCode(p),
+    searchKeywords:
+      typeof p.searchKeywords === 'string' ? p.searchKeywords.trim() : undefined,
+    lastPriceChecked:
+      typeof p.lastPriceChecked === 'string' && p.lastPriceChecked.trim()
+        ? p.lastPriceChecked.trim()
+        : DEFAULT_LAST_PRICE_CHECKED,
     storeName: best ? best.storeName : fallbackStore,
     affiliateUrl: best ? best.affiliateUrl : fallbackUrl,
     storeOffers: offers,
@@ -1928,6 +2385,8 @@ function normalizeProduct(p: Partial<Product>): Product {
     isProductOfTheDay: Boolean(p.isProductOfTheDay),
     isWeeklyTrend: Boolean(p.isWeeklyTrend),
     isEditorsChoice: Boolean(p.isEditorsChoice),
+    isTodaysPick: Boolean(p.isTodaysPick) || Boolean(normalizeTodaysPickOrder(p.todaysPickOrder)),
+    todaysPickOrder: normalizeTodaysPickOrder(p.todaysPickOrder),
     createdAt: typeof p.createdAt === 'string' && p.createdAt ? p.createdAt : new Date().toISOString(),
     updatedAt: typeof p.updatedAt === 'string' && p.updatedAt ? p.updatedAt : new Date().toISOString(),
   };
@@ -2225,8 +2684,363 @@ function mergeCatalogWithMissingSeeds(
   };
 }
 
+export const LS_PUBLISHED_VERSION_KEY = 'novapicks_published_catalog_version';
+
+export function getActivePublishedCatalogVersion(): string {
+  if (typeof SEED_CATALOG_VERSION === 'string' && SEED_CATALOG_VERSION.trim()) {
+    return SEED_CATALOG_VERSION.trim();
+  }
+  return typeof PUBLISHED_CATALOG_VERSION === 'string' ? PUBLISHED_CATALOG_VERSION.trim() : '';
+}
+
+export function getPublishedSeedCatalog(): Product[] {
+  if (
+    typeof SEED_CATALOG_VERSION === 'string' &&
+    SEED_CATALOG_VERSION.trim() &&
+    Array.isArray(PUBLISHED_SEED_CATALOG_ITEMS) &&
+    PUBLISHED_SEED_CATALOG_ITEMS.length > 0
+  ) {
+    return PUBLISHED_SEED_CATALOG_ITEMS.map((item) => normalizeProduct(item as Partial<Product>));
+  }
+  if (!Array.isArray(PUBLISHED_SEED_PRODUCTS) || PUBLISHED_SEED_PRODUCTS.length === 0) {
+    return [];
+  }
+  return PUBLISHED_SEED_PRODUCTS.map((item) => normalizeProduct(item as Partial<Product>));
+}
+
+function readStoredPublishedVersion(): string {
+  try {
+    return localStorage.getItem(LS_PUBLISHED_VERSION_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function writeStoredPublishedVersion(version: string): void {
+  try {
+    if (version) {
+      localStorage.setItem(LS_PUBLISHED_VERSION_KEY, version);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function syncCatalogWithPublishedSeed(
+  existing: Product[],
+  publishedSeed: Product[]
+): { merged: Product[]; changed: boolean } {
+  if (publishedSeed.length === 0) {
+    return { merged: existing, changed: false };
+  }
+  const seedIds = new Set(publishedSeed.map((p) => p.id));
+  const localExtras = existing.filter((p) => !seedIds.has(p.id));
+  return {
+    merged: [...publishedSeed, ...localExtras],
+    changed: true,
+  };
+}
+
+function escapeTsJson(value: unknown): string {
+  return JSON.stringify(value, null, 2)
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+function sanitizeProductsForPublish(catalogProducts: Product[]): Product[] {
+  const usedSlots = new Set<1 | 2 | 3>();
+  return catalogProducts.map((item) => {
+    const normalized = normalizeProduct(item);
+    const cleanedCode = normalized.code ? normalizeProductCode(normalized.code) : '';
+    let slot = normalizeTodaysPickOrder(normalized.todaysPickOrder);
+    if (slot) {
+      if (usedSlots.has(slot)) {
+        slot = undefined;
+      } else {
+        usedSlots.add(slot);
+      }
+    }
+    return {
+      ...normalized,
+      code: cleanedCode || undefined,
+      isTodaysPick: Boolean(slot) || Boolean(normalized.isTodaysPick),
+      todaysPickOrder: slot,
+    };
+  });
+}
+
+function formatTodaysPicksSummary(sanitizedProducts: Product[]): string {
+  return ([1, 2, 3] as const)
+    .map((slot) => {
+      const match = sanitizedProducts.find((p) => p.todaysPickOrder === slot);
+      return match
+        ? `#${slot}: ${match.code ? `[${match.code}] ` : ''}${match.nameEn}`
+        : `#${slot}: (unassigned)`;
+    })
+    .join(' | ');
+}
+
+export function generatePublishedSeedCatalogTsContent(
+  catalogProducts: Product[],
+  siteSettings: SiteSettings = DEFAULT_SETTINGS,
+  exportedAt: string = new Date().toISOString()
+): string {
+  const sanitizedProducts = sanitizeProductsForPublish(catalogProducts);
+  const pickSummary = formatTodaysPicksSummary(sanitizedProducts);
+  const safeSettings: SiteSettings = {
+    gscVerificationCode: siteSettings?.gscVerificationCode || '',
+    siteUrl: siteSettings?.siteUrl || '',
+    dealEndsAt: siteSettings?.dealEndsAt || DEFAULT_SETTINGS.dealEndsAt,
+  };
+
+  return `// Auto-generated by NovaPicks Owner Store Console on ${exportedAt}
+// Upload this file as src/data/seedCatalog.ts in your repository to publish all ${sanitizedProducts.length} products,
+// exact search codes, and manual Today's Picks (${pickSummary}) to every visitor on fresh browsers.
+
+import type { Product, SiteSettings } from '../types/store.ts';
+
+export const PUBLISHED_CATALOG_VERSION = ${JSON.stringify(exportedAt)};
+
+export const DEFAULT_SETTINGS: SiteSettings = ${escapeTsJson(safeSettings)};
+
+export const SEED_PRODUCTS: Product[] = ${escapeTsJson(sanitizedProducts)};
+
+export const PUBLISHED_SEED_PRODUCTS: Product[] = SEED_PRODUCTS;
+`;
+}
+
+export function generatePublishedStoreTsContent(
+  catalogProducts: Product[],
+  exportedAt: string = new Date().toISOString()
+): string {
+  const usedSlots = new Set<1 | 2 | 3>();
+  const sanitizedProducts: Product[] = catalogProducts.map((item) => {
+    const normalized = normalizeProduct(item);
+    const cleanedCode = normalized.code ? normalizeProductCode(normalized.code) : '';
+    let slot = normalizeTodaysPickOrder(normalized.todaysPickOrder);
+    if (slot) {
+      if (usedSlots.has(slot)) {
+        slot = undefined;
+      } else {
+        usedSlots.add(slot);
+      }
+    }
+    return {
+      ...normalized,
+      code: cleanedCode || undefined,
+      isTodaysPick: Boolean(slot) || Boolean(normalized.isTodaysPick),
+      todaysPickOrder: slot,
+    };
+  });
+
+  const pickSummary = ([1, 2, 3] as const)
+    .map((slot) => {
+      const match = sanitizedProducts.find((p) => p.todaysPickOrder === slot);
+      return match
+        ? `#${slot}: ${match.code ? `[${match.code}] ` : ''}${match.nameEn}`
+        : `#${slot}: (unassigned)`;
+    })
+    .join(' | ');
+
+  return `// Auto-generated by NovaPicks Owner Store Console on ${exportedAt}
+// Upload this file as src/types/store.ts in your repository to publish all ${sanitizedProducts.length} products,
+// exact search codes, and manual Today's Picks (${pickSummary}) to every visitor.
+
+export type Language = 'en' | 'ar';
+
+export type Currency = 'USD' | 'EUR' | 'AED';
+
+export type CategoryId =
+  | 'smart-home'
+  | 'kitchen'
+  | 'travel'
+  | 'smartphone'
+  | 'gardening'
+  | 'pets';
+
+export type StoreName = 'Amazon' | 'eBay' | 'AliExpress' | 'Temu' | 'Walmart';
+
+export const GLOBAL_STORES: StoreName[] = ${escapeTsJson(GLOBAL_STORES)};
+
+export interface StoreOffer {
+  storeName: StoreName;
+  priceUsd: number;
+  affiliateUrl: string;
+}
+
+export interface Product {
+  id: string;
+  slug: string;
+  nameEn: string;
+  nameAr: string;
+  category: CategoryId;
+  descriptionEn: string;
+  descriptionAr: string;
+  whyPickedEn: string;
+  whyPickedAr: string;
+  prosEn: string[];
+  prosAr: string[];
+  consEn: string[];
+  consAr: string[];
+  setupGuideEn?: string;
+  setupGuideAr?: string;
+  highlightsEn: string[];
+  highlightsAr: string[];
+  priceUsd: number;
+  originalPriceUsd?: number;
+  rating: number;
+  reviewCount: number;
+  storeName: StoreName;
+  affiliateUrl: string;
+  storeOffers: StoreOffer[];
+  cheaperAlternativeUrl?: string;
+  premiumVersionUrl?: string;
+  expertSource?: string;
+  expertSummaryEn?: string;
+  expertSummaryAr?: string;
+  expertUrl?: string;
+  imageUrl: string;
+  videoUrl?: string;
+  illustrationKey?: 'doorbell' | 'scale' | 'planter' | 'charger';
+  isProductOfTheDay: boolean;
+  isWeeklyTrend: boolean;
+  isEditorsChoice: boolean;
+  isTodaysPick?: boolean;
+  todaysPickOrder?: 1 | 2 | 3;
+  code?: string;
+  searchKeywords?: string;
+  lastPriceChecked?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CustomerRequest {
+  id: string;
+  name: string;
+  email: string;
+  productQuery: string;
+  budgetUsd: number;
+  status: 'pending' | 'fulfilled';
+  foundPriceUsd?: number;
+  foundStoreName?: StoreName;
+  foundAffiliateUrl?: string;
+  createdAt: string;
+  fulfilledAt?: string;
+}
+
+export interface PublicFulfilledRequest {
+  id: string;
+  requesterFirstName: string;
+  productQuery: string;
+  budgetUsd: number;
+  foundPriceUsd: number;
+  foundStoreName: StoreName;
+  foundAffiliateUrl: string;
+  fulfilledAt: string;
+}
+
+export interface NewsletterSubscriber {
+  id: string;
+  email: string;
+  lang: Language;
+  createdAt: string;
+}
+
+export interface SiteSettings {
+  gscVerificationCode: string;
+  siteUrl: string;
+  dealEndsAt: string;
+}
+
+export interface ProductAnalyticsEntry {
+  productId: string;
+  nameEn: string;
+  nameAr: string;
+  detailOpens: number;
+  outboundClicks: number;
+  storeClicks: Partial<Record<StoreName, number>>;
+  lastEventAt: string;
+}
+
+export interface LocalAnalyticsData {
+  totalOutboundClicks: number;
+  totalDetailOpens: number;
+  utmSources: Record<string, number>;
+  storeBreakdown: Partial<Record<StoreName, number>>;
+  products: Record<string, ProductAnalyticsEntry>;
+  updatedAt: string;
+}
+
+export interface StoreCatalogResponse {
+  products: Product[];
+  settings: SiteSettings;
+}
+
+export interface CategoryMeta {
+  id: CategoryId;
+  labelEn: string;
+  labelAr: string;
+  shortEn: string;
+  shortAr: string;
+}
+
+export const CATEGORIES: CategoryMeta[] = ${escapeTsJson(CATEGORIES)};
+
+export const CURRENCY_RATES: Record<Currency, { symbol: string; rate: number; code: string }> = ${escapeTsJson(CURRENCY_RATES)};
+
+export const PUBLIC_CATALOG_JSON_URL = ${JSON.stringify(AUTO_BACKUP_URL)};
+export const MIN_AUTO_IMPORT_PRODUCTS = ${AUTO_BACKUP_MIN_PRODUCTS};
+
+export const PUBLISHED_CATALOG_VERSION = ${JSON.stringify(exportedAt)};
+export const PUBLISHED_SEED_PRODUCTS: Product[] = ${escapeTsJson(sanitizedProducts)};
+export const SEED_PRODUCTS: Product[] = PUBLISHED_SEED_PRODUCTS;
+`;
+}
+
 export async function loadLocalCatalog(): Promise<Product[]> {
   const { products: stored, idbAvailable, clearedByOwner } = await readCurrentStoredCatalog();
+  const publishedSeed = getPublishedSeedCatalog();
+  const activeVersion = getActivePublishedCatalogVersion();
+  const hasPublishedSeed = publishedSeed.length > 0;
+
+  if (hasPublishedSeed) {
+    const storedVersion = readStoredPublishedVersion();
+    const isNewPublishedVersion = Boolean(activeVersion) && storedVersion !== activeVersion;
+
+    // Fresh device or empty IndexedDB: load directly from published seedCatalog.ts / store.ts catalog
+    if (stored === null || stored.length === 0) {
+      if (clearedByOwner && stored !== null && !isNewPublishedVersion) {
+        return [];
+      }
+      if (idbAvailable) {
+        try {
+          await saveLocalCatalog(publishedSeed);
+        } catch (e) {
+          console.warn(e);
+        }
+      }
+      if (activeVersion) {
+        writeStoredPublishedVersion(activeVersion);
+      }
+      return publishedSeed;
+    }
+
+    // Returning device after a newer seedCatalog.ts was published: sync published products while preserving local-only additions
+    if (isNewPublishedVersion) {
+      const { merged } = syncCatalogWithPublishedSeed(stored, publishedSeed);
+      if (idbAvailable) {
+        try {
+          await saveLocalCatalog(merged);
+        } catch (e) {
+          console.warn(e);
+        }
+      }
+      writeStoredPublishedVersion(activeVersion);
+      return merged;
+    }
+
+    return stored;
+  }
 
   if (clearedByOwner && stored !== null && stored.length === 0) {
     return [];
@@ -2293,6 +3107,9 @@ export interface ProductSaveInput {
   originalPriceUsd?: number;
   rating: number;
   reviewCount: number;
+  code?: string;
+  searchKeywords?: string;
+  lastPriceChecked?: string;
   imageUrl: string;
   videoUrl: string;
   descriptionEn: string;
@@ -2317,6 +3134,61 @@ export interface ProductSaveInput {
   isProductOfTheDay: boolean;
   isWeeklyTrend: boolean;
   isEditorsChoice: boolean;
+  isTodaysPick?: boolean;
+  todaysPickOrder?: 1 | 2 | 3 | null;
+}
+
+function setTodaysPickPosition(
+  list: Product[],
+  targetId: string,
+  order: 1 | 2 | 3 | null
+): Product[] {
+  return list.map((p) => {
+    if (p.id === targetId) {
+      return order
+        ? { ...p, todaysPickOrder: order, isTodaysPick: true }
+        : { ...p, todaysPickOrder: undefined, isTodaysPick: false };
+    }
+    if (order && p.todaysPickOrder === order) {
+      return { ...p, todaysPickOrder: undefined, isTodaysPick: false };
+    }
+    return p;
+  });
+}
+
+function enforceMaxTodaysPicks(list: Product[], keepId?: string): Product[] {
+  const pinnedIds = list
+    .filter((p) => p.isTodaysPick || Boolean(p.todaysPickOrder))
+    .map((p) => p.id);
+  if (pinnedIds.length <= 3) return list;
+  const keepSet = new Set<string>();
+  if (keepId && pinnedIds.includes(keepId)) {
+    keepSet.add(keepId);
+  }
+  for (const p of list) {
+    if (keepSet.size >= 3) break;
+    if (p.todaysPickOrder) keepSet.add(p.id);
+  }
+  for (const pid of pinnedIds) {
+    if (keepSet.size >= 3) break;
+    keepSet.add(pid);
+  }
+  return list.map((p) =>
+    (p.isTodaysPick || p.todaysPickOrder) && !keepSet.has(p.id)
+      ? { ...p, isTodaysPick: false, todaysPickOrder: undefined }
+      : p
+  );
+}
+
+export async function updateLocalTodaysPickPosition(
+  id: string,
+  order: 1 | 2 | 3 | null
+): Promise<Product[]> {
+  const { products: stored } = await readCurrentStoredCatalog();
+  const current = stored !== null ? stored : await loadLocalCatalog();
+  const next = enforceMaxTodaysPicks(setTodaysPickPosition(current, id, order), order ? id : undefined);
+  await saveLocalCatalog(next);
+  return next;
 }
 
 export async function createLocalProduct(input: ProductSaveInput): Promise<Product[]> {
@@ -2330,6 +3202,12 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
   const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
   const now = new Date().toISOString();
   const isProductOfTheDay = Boolean(input.isProductOfTheDay);
+  const explicitOrder = normalizeTodaysPickOrder(input.todaysPickOrder);
+  const isTodaysPick = Boolean(input.isTodaysPick) || Boolean(explicitOrder);
+  const normalizedCode =
+    input.code !== undefined
+      ? normalizeProductCode(input.code)
+      : inferInitialProductCode({ nameEn: input.nameEn });
 
   const baseProducts = isProductOfTheDay
     ? current.map((p) => ({ ...p, isProductOfTheDay: false }))
@@ -2345,7 +3223,9 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
   const descriptionAr = input.descriptionAr.trim();
   const originalPriceUsd = input.originalPriceUsd ? Number(input.originalPriceUsd) : undefined;
   const rating = Math.min(5, Math.max(1, Number(input.rating) || 4.8));
-  const reviewCount = Math.max(1, Math.round(Number(input.reviewCount) || 120));
+  const rawReviewCount = Number(input.reviewCount);
+  const reviewCount =
+    Number.isFinite(rawReviewCount) && rawReviewCount > 0 ? Math.round(rawReviewCount) : 0;
 
   const newProduct: Product = {
     id: `np-${crypto.randomUUID().slice(0, 8)}`,
@@ -2358,13 +3238,13 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
     whyPickedEn:
       input.whyPickedEn.trim() ||
       descriptionEn ||
-      'Selected for top build quality and lowest verified global pricing.',
+      'Selected for top build quality and honest everyday value.',
     whyPickedAr:
       input.whyPickedAr.trim() ||
       descriptionAr ||
-      'تم اختياره لأعلى جودة تصنيع وأفضل سعر عالمي موثوق.',
-    prosEn: prosEn.length > 0 ? prosEn : highlightsEn.length > 0 ? highlightsEn : ['Verified global value'],
-    prosAr: prosAr.length > 0 ? prosAr : highlightsAr.length > 0 ? highlightsAr : ['قيمة وجودة موثوقة عالمياً'],
+      'تم اختياره لأعلى جودة تصنيع وقيمة عملية ممتازة.',
+    prosEn: prosEn.length > 0 ? prosEn : highlightsEn.length > 0 ? highlightsEn : ['Verified everyday value'],
+    prosAr: prosAr.length > 0 ? prosAr : highlightsAr.length > 0 ? highlightsAr : ['قيمة عملية وجودة ممتازة'],
     consEn,
     consAr,
     setupGuideEn: input.setupGuideEn.trim(),
@@ -2378,6 +3258,13 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
         : undefined,
     rating: Number(rating.toFixed(1)),
     reviewCount,
+    code: normalizedCode || undefined,
+    searchKeywords:
+      typeof input.searchKeywords === 'string' ? input.searchKeywords.trim() : undefined,
+    lastPriceChecked:
+      typeof input.lastPriceChecked === 'string' && input.lastPriceChecked.trim()
+        ? input.lastPriceChecked.trim()
+        : DEFAULT_LAST_PRICE_CHECKED,
     storeName: bestOffer.storeName,
     affiliateUrl: bestOffer.affiliateUrl,
     storeOffers,
@@ -2393,11 +3280,19 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
     isProductOfTheDay,
     isWeeklyTrend: Boolean(input.isWeeklyTrend),
     isEditorsChoice: Boolean(input.isEditorsChoice),
+    isTodaysPick,
+    todaysPickOrder: explicitOrder,
     createdAt: now,
     updatedAt: now,
   };
 
-  const next = [newProduct, ...baseProducts];
+  let next = [newProduct, ...baseProducts];
+  if (explicitOrder) {
+    next = setTodaysPickPosition(next, newProduct.id, explicitOrder);
+  }
+  if (isTodaysPick) {
+    next = enforceMaxTodaysPicks(next, newProduct.id);
+  }
   await saveLocalCatalog(next);
   return next;
 }
@@ -2418,6 +3313,16 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
   const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
   const isProductOfTheDay =
     input.isProductOfTheDay !== undefined ? Boolean(input.isProductOfTheDay) : existing.isProductOfTheDay;
+  const nextOrder =
+    input.todaysPickOrder !== undefined
+      ? normalizeTodaysPickOrder(input.todaysPickOrder)
+      : existing.todaysPickOrder;
+  const isTodaysPick =
+    input.todaysPickOrder !== undefined
+      ? Boolean(nextOrder) || Boolean(input.isTodaysPick)
+      : input.isTodaysPick !== undefined
+        ? Boolean(input.isTodaysPick)
+        : Boolean(existing.isTodaysPick);
 
   const baseProducts = isProductOfTheDay
     ? current.map((p) => (p.id === id ? p : { ...p, isProductOfTheDay: false }))
@@ -2432,6 +3337,7 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
         : undefined
       : existing.originalPriceUsd;
 
+  const parsedUpdatedReviewCount = Number(input.reviewCount);
   const updated: Product = {
     ...existing,
     nameEn,
@@ -2470,8 +3376,22 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
         : existing.rating,
     reviewCount:
       input.reviewCount !== undefined
-        ? Math.max(1, Math.round(Number(input.reviewCount)))
+        ? Number.isFinite(parsedUpdatedReviewCount) && parsedUpdatedReviewCount > 0
+          ? Math.round(parsedUpdatedReviewCount)
+          : 0
         : existing.reviewCount,
+    code:
+      input.code !== undefined
+        ? normalizeProductCode(input.code) || undefined
+        : existing.code,
+    searchKeywords:
+      input.searchKeywords !== undefined
+        ? input.searchKeywords.trim() || undefined
+        : existing.searchKeywords,
+    lastPriceChecked:
+      input.lastPriceChecked !== undefined
+        ? input.lastPriceChecked.trim() || DEFAULT_LAST_PRICE_CHECKED
+        : existing.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED,
     storeName: bestOffer.storeName,
     affiliateUrl: bestOffer.affiliateUrl,
     storeOffers,
@@ -2510,12 +3430,21 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
       input.isWeeklyTrend !== undefined ? Boolean(input.isWeeklyTrend) : existing.isWeeklyTrend,
     isEditorsChoice:
       input.isEditorsChoice !== undefined ? Boolean(input.isEditorsChoice) : existing.isEditorsChoice,
+    isTodaysPick,
+    todaysPickOrder: isTodaysPick ? nextOrder : undefined,
     updatedAt: new Date().toISOString(),
   };
 
   baseProducts[idx] = updated;
-  await saveLocalCatalog(baseProducts);
-  return baseProducts;
+  const orderedProducts =
+    isTodaysPick && nextOrder
+      ? setTodaysPickPosition(baseProducts, updated.id, nextOrder)
+      : baseProducts;
+  const finalProducts = isTodaysPick
+    ? enforceMaxTodaysPicks(orderedProducts, updated.id)
+    : orderedProducts;
+  await saveLocalCatalog(finalProducts);
+  return finalProducts;
 }
 
 export async function deleteLocalProduct(id: string): Promise<Product[]> {
@@ -2890,6 +3819,162 @@ export function deleteLocalSubscriber(id: string): NewsletterSubscriber[] {
   return next;
 }
 
+const WEB3FORMS_ENDPOINT = 'https://api.web3forms.com/submit';
+const WEB3FORMS_ACCESS_KEY = 'f4643a45-9cea-4524-85bd-b4f125911fec';
+
+export async function submitToWeb3Forms(
+  fields: Record<string, string | number>
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const response = await fetch(WEB3FORMS_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        access_key: WEB3FORMS_ACCESS_KEY,
+        ...fields,
+      }),
+    });
+
+    const data = (await response.json().catch(() => null)) as
+      | { success?: boolean; message?: string }
+      | null;
+
+    if (!response.ok || !data?.success) {
+      return {
+        ok: false,
+        error: data?.message || 'Submission failed. Please try again.',
+      };
+    }
+
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error: 'Network error. Please check your connection and try again.',
+    };
+  }
+}
+
+const LS_ANALYTICS_KEY = 'novapicks_analytics_v1';
+
+function createEmptyAnalyticsData(): LocalAnalyticsData {
+  return {
+    totalOutboundClicks: 0,
+    totalProductOpens: 0,
+    utmSources: {},
+    storeClicks: {},
+    products: {},
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function loadLocalAnalytics(): LocalAnalyticsData {
+  try {
+    const raw = localStorage.getItem(LS_ANALYTICS_KEY);
+    if (!raw) return createEmptyAnalyticsData();
+    const parsed = JSON.parse(raw) as Partial<LocalAnalyticsData>;
+    return {
+      totalOutboundClicks:
+        typeof parsed.totalOutboundClicks === 'number' ? parsed.totalOutboundClicks : 0,
+      totalProductOpens:
+        typeof parsed.totalProductOpens === 'number' ? parsed.totalProductOpens : 0,
+      utmSources:
+        parsed.utmSources && typeof parsed.utmSources === 'object' ? parsed.utmSources : {},
+      storeClicks:
+        parsed.storeClicks && typeof parsed.storeClicks === 'object' ? parsed.storeClicks : {},
+      products:
+        parsed.products && typeof parsed.products === 'object' ? parsed.products : {},
+      updatedAt:
+        typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    return createEmptyAnalyticsData();
+  }
+}
+
+function saveLocalAnalytics(data: LocalAnalyticsData): void {
+  try {
+    localStorage.setItem(
+      LS_ANALYTICS_KEY,
+      JSON.stringify({
+        ...data,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function captureIncomingUtmSource(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawSource = params.get('utm_source')?.trim().toLowerCase();
+    if (!rawSource) return;
+
+    const sessionKey = `novapicks_utm_seen_${rawSource}`;
+    if (window.sessionStorage?.getItem(sessionKey) === '1') return;
+
+    const data = loadLocalAnalytics();
+    data.utmSources[rawSource] = (data.utmSources[rawSource] || 0) + 1;
+    saveLocalAnalytics(data);
+    window.sessionStorage?.setItem(sessionKey, '1');
+  } catch {
+    // ignore URL or storage errors
+  }
+}
+
+export function recordLocalProductOpen(product: Product): void {
+  try {
+    const data = loadLocalAnalytics();
+    data.totalProductOpens += 1;
+    const existing = data.products[product.id];
+    data.products[product.id] = {
+      productId: product.id,
+      slug: product.slug,
+      nameEn: product.nameEn,
+      nameAr: product.nameAr,
+      outboundClicks: existing?.outboundClicks || 0,
+      detailOpens: (existing?.detailOpens || 0) + 1,
+      lastActivityAt: new Date().toISOString(),
+    };
+    saveLocalAnalytics(data);
+  } catch {
+    // ignore
+  }
+}
+
+export function recordLocalOutboundClick(product: Product, storeName: StoreName): void {
+  try {
+    const data = loadLocalAnalytics();
+    data.totalOutboundClicks += 1;
+    data.storeClicks[storeName] = (data.storeClicks[storeName] || 0) + 1;
+    const existing = data.products[product.id];
+    data.products[product.id] = {
+      productId: product.id,
+      slug: product.slug,
+      nameEn: product.nameEn,
+      nameAr: product.nameAr,
+      outboundClicks: (existing?.outboundClicks || 0) + 1,
+      detailOpens: existing?.detailOpens || 0,
+      lastActivityAt: new Date().toISOString(),
+    };
+    saveLocalAnalytics(data);
+  } catch {
+    // ignore
+  }
+}
+
+export function resetLocalAnalytics(): LocalAnalyticsData {
+  const empty = createEmptyAnalyticsData();
+  saveLocalAnalytics(empty);
+  return empty;
+}
+
 function fallbackHashString(input: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
@@ -3176,6 +4261,62 @@ export function ProductIllustration({ illustrationKey, category, title }: Produc
   );
 }
 
+interface SmoothProductImageProps {
+  src: string;
+  alt: string;
+  className?: string;
+  loading?: 'lazy' | 'eager';
+  onError?: () => void;
+}
+
+export function SmoothProductImage({
+  src,
+  alt,
+  className = 'w-full h-full object-cover',
+  loading = 'lazy',
+  onError,
+}: SmoothProductImageProps) {
+  const [loaded, setLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoaded(true);
+    } else {
+      setLoaded(false);
+    }
+  }, [src]);
+
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-[#0B1533]">
+      {!loaded && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-br from-[#0B1533] via-[#172855] to-[#0B1533] animate-pulse flex items-center justify-center"
+        >
+          <div className="w-8 h-8 rounded-full border-2 border-[#D4AF37]/25 border-t-[#E5C158]/60 animate-spin" />
+        </div>
+      )}
+      <img
+        ref={imgRef}
+        src={src}
+        alt={alt}
+        loading={loading}
+        referrerPolicy="no-referrer"
+        onLoad={() => setLoaded(true)}
+        onError={() => {
+          setLoaded(true);
+          onError?.();
+        }}
+        className={`${className} transition-opacity duration-300 ${
+          loaded ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+    </div>
+  );
+}
+
 interface ShareMenuProps {
   product: Product;
   lang: Language;
@@ -3199,10 +4340,7 @@ export function ShareMenu({ product, lang, compact = false }: ShareMenuProps) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [open]);
 
-  const shareUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/?product=${encodeURIComponent(product.slug)}`
-      : `/?product=${encodeURIComponent(product.slug)}`;
+  const shareUrl = getDirectProductUrl(product);
 
   const title = lang === 'ar' ? product.nameAr : product.nameEn;
   const mediaUrl =
@@ -3219,11 +4357,11 @@ export function ShareMenu({ product, lang, compact = false }: ShareMenuProps) {
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(`${title} — ${shareUrl}`)}`;
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(shareUrl);
+    const ok = await copyTextToClipboard(shareUrl);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
-    } catch {
+    } else {
       setCopied(false);
     }
   };
@@ -3301,6 +4439,7 @@ interface NavbarProps {
   onToggleLang: () => void;
   onChangeCurrency: (currency: Currency) => void;
   onSelectCategory: (cat: CategoryId | 'all') => void;
+  onTriggerAdmin?: () => void;
 }
 
 export function Navbar({
@@ -3313,8 +4452,10 @@ export function Navbar({
   onToggleLang,
   onChangeCurrency,
   onSelectCategory,
+  onTriggerAdmin,
 }: NavbarProps) {
   const t = COPY[lang];
+  const logoTapRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
 
   const handleNavClick = (cat: CategoryId) => {
     onSelectCategory(cat);
@@ -3324,18 +4465,34 @@ export function Navbar({
     }
   };
 
+  const handleLogoClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    const now = Date.now();
+    if (now - logoTapRef.current.lastAt > 2500) {
+      logoTapRef.current.count = 1;
+    } else {
+      logoTapRef.current.count += 1;
+    }
+    logoTapRef.current.lastAt = now;
+
+    if (logoTapRef.current.count >= 5) {
+      logoTapRef.current.count = 0;
+      onTriggerAdmin?.();
+      return;
+    }
+
+    onSelectCategory('all');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return (
     <header className="sticky top-0 z-40 bg-[#070E22]/95 backdrop-blur-md text-white border-b border-[#D4AF37]/20">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-8">
-        {/* Zone 1: Geometric Luxury Logo + Brand Wordmark */}
+        {/* Zone 1: Geometric Luxury Logo + Brand Wordmark (5 taps unlocks owner console) */}
         <a
           href="#top"
-          onClick={(e) => {
-            e.preventDefault();
-            onSelectCategory('all');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          className="inline-flex items-center gap-2.5 font-display text-lg sm:text-xl font-bold tracking-tight text-[#E5C158] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded"
+          onClick={handleLogoClick}
+          className="inline-flex items-center gap-2.5 font-display text-lg sm:text-xl font-bold tracking-tight text-[#E5C158] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] rounded select-none"
         >
           <NovaPicksLogo className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
           <span>{t.brand}</span>
@@ -3416,6 +4573,8 @@ interface HeroSpotlightProps {
   wishlistIds: string[];
   onToggleWishlist: (id: string) => void;
   onOpenProductDetail: (product: Product) => void;
+  siteUrl?: string;
+  showAdminTools?: boolean;
 }
 
 export function HeroSpotlight({
@@ -3426,15 +4585,29 @@ export function HeroSpotlight({
   wishlistIds,
   onToggleWishlist,
   onOpenProductDetail,
+  siteUrl,
+  showAdminTools = false,
 }: HeroSpotlightProps) {
   const t = COPY[lang];
   const [showVideo, setShowVideo] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [copiedDirectLink, setCopiedDirectLink] = useState(false);
 
   useEffect(() => {
     setShowVideo(false);
     setImgError(false);
+    setCopiedDirectLink(false);
   }, [productOfDay?.id]);
+
+  const handleCopyDirectLink = async () => {
+    if (!productOfDay) return;
+    const url = getDirectProductUrl(productOfDay, siteUrl);
+    const copied = await copyTextToClipboard(url);
+    if (copied) {
+      setCopiedDirectLink(true);
+      window.setTimeout(() => setCopiedDirectLink(false), 2200);
+    }
+  };
 
   const sortedOffers = productOfDay ? getSortedStoreOffers(productOfDay) : [];
   const bestOffer = sortedOffers[0];
@@ -3533,10 +4706,10 @@ export function HeroSpotlight({
                   className="w-full h-full block cursor-pointer"
                   aria-label={lang === 'ar' ? productOfDay.nameAr : productOfDay.nameEn}
                 >
-                  <img
+                  <SmoothProductImage
                     src={productOfDay.imageUrl}
                     alt={lang === 'ar' ? productOfDay.nameAr : productOfDay.nameEn}
-                    referrerPolicy="no-referrer"
+                    loading="eager"
                     onError={() => setImgError(true)}
                     className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                   />
@@ -3613,17 +4786,23 @@ export function HeroSpotlight({
 
                 {/* Unboxed Metadata */}
                 <div className="mt-4 flex flex-wrap items-center gap-2 text-xs font-medium">
-                  <span className="text-[#10B981] font-bold tabular-nums">
-                    {productOfDay.rating.toFixed(1)} ★
-                  </span>
-                  <span className="text-slate-300">
-                    ({productOfDay.reviewCount.toLocaleString()} {t.reviews})
-                  </span>
+                  {productOfDay.reviewCount > 0 && (
+                    <>
+                      <span className="text-[#10B981] font-bold tabular-nums">
+                        {productOfDay.rating.toFixed(1)} ★
+                      </span>
+                      <span className="text-slate-300">
+                        ({productOfDay.reviewCount.toLocaleString()} {t.reviews})
+                      </span>
+                    </>
+                  )}
                   {productOfDay.isEditorsChoice && (
                     <>
-                      <span className="text-slate-500" aria-hidden="true">
-                        ·
-                      </span>
+                      {productOfDay.reviewCount > 0 && (
+                        <span className="text-slate-500" aria-hidden="true">
+                          ·
+                        </span>
+                      )}
                       <span
                         title={t.editorsChoiceFootnote}
                         className="inline-flex items-center gap-1 text-[#10B981] font-semibold cursor-help underline decoration-dotted underline-offset-2"
@@ -3654,9 +4833,13 @@ export function HeroSpotlight({
                 {/* Merchant Offers Preview */}
                 <div className="mt-4 bg-[#070E22]/75 border border-[#D4AF37]/20 rounded-xl p-3.5">
                   <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#E5C158] mb-2.5">
-                    <span>{t.comparePrices}</span>
+                    <span>
+                      {sortedOffers.length === 1
+                        ? `${t.availableAtStore} ${bestOffer.storeName}`
+                        : t.comparePrices}
+                    </span>
                     <span className="text-[11px] font-medium text-slate-300">
-                      {t.priceWhenListed}
+                      {t.lastCheckedPrefix} {getLastPriceChecked(productOfDay)}
                     </span>
                   </div>
                   <div className="divide-y divide-slate-800/80">
@@ -3668,6 +4851,7 @@ export function HeroSpotlight({
                           href={offer.affiliateUrl}
                           target="_blank"
                           rel="noopener noreferrer sponsored"
+                          onClick={() => recordLocalOutboundClick(productOfDay, offer.storeName)}
                           className="py-2 flex items-center justify-between gap-3 text-xs hover:bg-[#0F1938]/70 px-1.5 rounded transition-colors"
                         >
                           <div className="flex items-center gap-2">
@@ -3740,7 +4924,7 @@ export function HeroSpotlight({
                     {formatPrice(bestOffer.priceUsd, currency)}
                   </span>
                   <span className="text-xs font-medium text-slate-300">
-                    {t.priceWhenListed} · {bestOffer.storeName}
+                    {t.lastCheckedPrefix} {getLastPriceChecked(productOfDay)} · {bestOffer.storeName}
                   </span>
                 </div>
                 {productOfDay.isEditorsChoice && (
@@ -3752,6 +4936,7 @@ export function HeroSpotlight({
                     href={bestOffer.affiliateUrl}
                     target="_blank"
                     rel="noopener noreferrer sponsored"
+                    onClick={() => recordLocalOutboundClick(productOfDay, bestOffer.storeName)}
                     className="flex-1 min-w-[180px] h-11 px-4 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] text-white text-sm font-bold rounded-lg shadow-sm transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                   >
                     <span>
@@ -3766,11 +4951,33 @@ export function HeroSpotlight({
                     className="h-11 px-4 inline-flex items-center justify-center gap-1.5 border border-[#D4AF37]/35 bg-[#070E22]/70 hover:bg-[#070E22] text-[#FACC15] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <SlidersHorizontal className="w-4 h-4" />
-                    <span>{t.fullReview}</span>
+                    <span>{t.viewDetails}</span>
                   </button>
-
-                  <ShareMenu product={productOfDay} lang={lang} />
                 </div>
+
+                {showAdminTools && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyDirectLink()}
+                    className={`mt-2.5 w-full h-9 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                      copiedDirectLink
+                        ? 'bg-[#10B981]/15 border-[#10B981]/60 text-[#10B981]'
+                        : 'bg-[#070E22]/75 hover:bg-[#070E22] border-[#D4AF37]/30 hover:border-[#FACC15]/70 text-[#E5C158]'
+                    }`}
+                  >
+                    {copiedDirectLink ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t.directLinkCopied}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t.copyDirectLink}</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -3798,10 +5005,10 @@ export function HeroSpotlight({
                 >
                   <div className="w-16 h-16 rounded-lg overflow-hidden bg-[#070E22] shrink-0">
                     {item.imageUrl ? (
-                      <img
+                      <SmoothProductImage
                         src={item.imageUrl}
                         alt={itemTitle}
-                        referrerPolicy="no-referrer"
+                        loading="lazy"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
                     ) : (
@@ -3814,10 +5021,14 @@ export function HeroSpotlight({
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-300">
-                      <span className="text-[#10B981] font-bold tabular-nums">
-                        {item.rating.toFixed(1)} ★
-                      </span>
-                      <span aria-hidden="true">·</span>
+                      {item.reviewCount > 0 && (
+                        <>
+                          <span className="text-[#10B981] font-bold tabular-nums">
+                            {item.rating.toFixed(1)} ★ ({item.reviewCount.toLocaleString()})
+                          </span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      )}
                       <span className="text-[#10B981]">{itemBest.storeName}</span>
                     </div>
                     <p className="mt-0.5 text-sm font-semibold text-[#E5C158] truncate">
@@ -3850,6 +5061,8 @@ interface ProductCardProps {
   onToggleWishlist: (id: string) => void;
   onOpenDetail: (product: Product) => void;
   highlighted?: boolean;
+  siteUrl?: string;
+  showAdminTools?: boolean;
 }
 
 export function ProductCard({
@@ -3860,10 +5073,21 @@ export function ProductCard({
   onToggleWishlist,
   onOpenDetail,
   highlighted = false,
+  siteUrl,
+  showAdminTools = false,
 }: ProductCardProps) {
   const t = COPY[lang];
   const [showVideo, setShowVideo] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [copiedDirectLink, setCopiedDirectLink] = useState(false);
+
+  const handleCopyDirectLink = async () => {
+    const ok = await copyTextToClipboard(getDirectProductUrl(product, siteUrl));
+    if (ok) {
+      setCopiedDirectLink(true);
+      setTimeout(() => setCopiedDirectLink(false), 2000);
+    }
+  };
 
   const title = lang === 'ar' ? product.nameAr : product.nameEn;
   const description = lang === 'ar' ? product.descriptionAr : product.descriptionEn;
@@ -3907,11 +5131,10 @@ export function ProductCard({
             className="w-full h-full block cursor-pointer"
             aria-label={title}
           >
-            <img
+            <SmoothProductImage
               src={product.imageUrl}
               alt={title}
               loading="lazy"
-              referrerPolicy="no-referrer"
               onError={() => setImgError(true)}
               className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
             />
@@ -3972,10 +5195,14 @@ export function ProductCard({
         <div>
           {/* Clean Unboxed Metadata Line */}
           <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-slate-300">
-            <span className="text-[#10B981] font-bold tabular-nums">
-              {product.rating.toFixed(1)} ★
-            </span>
-            <span aria-hidden="true">·</span>
+            {product.reviewCount > 0 && (
+              <>
+                <span className="text-[#10B981] font-bold tabular-nums">
+                  {product.rating.toFixed(1)} ★ ({product.reviewCount.toLocaleString()})
+                </span>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
             <span>{catLabel}</span>
             {product.isEditorsChoice && (
               <>
@@ -4013,41 +5240,53 @@ export function ProductCard({
             {description}
           </p>
 
-          {/* Merchant Offers List */}
+          {/* Merchant Offers List (Only stores that actually exist for this product) */}
           <div className="mt-3.5 bg-[#070E22]/70 border border-[#D4AF37]/20 rounded-xl p-2.5">
-            <div className="divide-y divide-slate-800/80">
-              {sortedOffers.slice(0, 3).map((offer, idx) => {
-                const isPrimary = idx === 0;
-                return (
-                  <a
-                    key={offer.storeName}
-                    href={offer.affiliateUrl}
-                    target="_blank"
-                    rel="noopener noreferrer sponsored"
-                    className="py-1.5 px-1.5 flex items-center justify-between gap-2 text-xs hover:bg-[#0F1938] rounded transition-colors"
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-semibold text-white truncate">
-                        {offer.storeName}
-                      </span>
-                      <span className="text-[10px] font-medium text-[#10B981] whitespace-nowrap">
-                        {t.viewDealCta} {offer.storeName}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span
-                        className={`font-bold tabular-nums ${
-                          isPrimary ? 'text-[#FACC15]' : 'text-slate-300'
-                        }`}
-                      >
-                        {formatPrice(offer.priceUsd, currency)}
-                      </span>
-                      <ArrowUpRight className="w-3 h-3 text-[#E5C158]" />
-                    </div>
-                  </a>
-                );
-              })}
-            </div>
+            {sortedOffers.length === 1 ? (
+              <div className="py-1 px-1.5 flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-[#10B981]">
+                  {t.availableAtStore} {bestOffer.storeName}
+                </span>
+                <span className="font-bold tabular-nums text-[#FACC15]">
+                  {formatPrice(bestOffer.priceUsd, currency)}
+                </span>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-800/80">
+                {sortedOffers.slice(0, 3).map((offer, idx) => {
+                  const isPrimary = idx === 0;
+                  return (
+                    <a
+                      key={offer.storeName}
+                      href={offer.affiliateUrl}
+                      target="_blank"
+                      rel="noopener noreferrer sponsored"
+                      onClick={() => recordLocalOutboundClick(product, offer.storeName)}
+                      className="py-1.5 px-1.5 flex items-center justify-between gap-2 text-xs hover:bg-[#0F1938] rounded transition-colors"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-semibold text-white truncate">
+                          {offer.storeName}
+                        </span>
+                        <span className="text-[10px] font-medium text-[#10B981] whitespace-nowrap">
+                          {t.checkPriceCta} {offer.storeName}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`font-bold tabular-nums ${
+                            isPrimary ? 'text-[#FACC15]' : 'text-slate-300'
+                          }`}
+                        >
+                          {formatPrice(offer.priceUsd, currency)}
+                        </span>
+                        <ArrowUpRight className="w-3 h-3 text-[#E5C158]" />
+                      </div>
+                    </a>
+                  );
+                })}
+              </div>
+            )}
 
             {sortedOffers.length > 3 && (
               <button
@@ -4083,62 +5322,61 @@ export function ProductCard({
           )}
         </div>
 
-        {/* Listed Price + Action Buttons */}
+        {/* Last Checked Price + Clean Single Primary Action */}
         <div className="pt-3.5 border-t border-[#D4AF37]/20">
           <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
             <div className="flex items-baseline gap-2">
               <span className="font-display text-xl font-bold text-[#FACC15] tabular-nums">
                 {formatPrice(bestOffer.priceUsd, currency)}
               </span>
-              <span className="text-[10px] text-slate-300">
-                {t.priceWhenListed}
+              <span className="text-[11px] text-slate-300">
+                {t.lastCheckedPrefix} {getLastPriceChecked(product)}
               </span>
             </div>
-            <span className="text-[11px] font-semibold text-[#10B981]">
-              {bestOffer.storeName}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <a
-              href={bestOffer.affiliateUrl}
-              target="_blank"
-              rel="noopener noreferrer sponsored"
-              className="flex-1 h-10 px-3 inline-flex items-center justify-center gap-1.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
+            <button
+              type="button"
+              onClick={() => onOpenDetail(product)}
+              className="text-[11px] font-semibold text-[#E5C158] hover:text-[#FACC15] underline underline-offset-2 cursor-pointer"
             >
-              <span className="truncate">
-                {t.checkPriceCta} {bestOffer.storeName}
-              </span>
-              <ArrowUpRight className="w-4 h-4 shrink-0" />
-            </a>
-            <ShareMenu product={product} lang={lang} compact />
+              {t.viewDetails}
+            </button>
           </div>
 
-          {(product.cheaperAlternativeUrl || product.premiumVersionUrl) && (
-            <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {product.cheaperAlternativeUrl && (
-                <a
-                  href={product.cheaperAlternativeUrl}
-                  target="_blank"
-                  rel="noopener noreferrer sponsored"
-                  className="h-8 px-2.5 inline-flex items-center justify-center gap-1 bg-[#070E22] hover:bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981] text-[11px] font-semibold rounded-lg transition-colors truncate"
-                >
-                  <span className="truncate">{t.cheaperAltBtn}</span>
-                  <ArrowUpRight className="w-3 h-3 shrink-0" />
-                </a>
+          <a
+            href={bestOffer.affiliateUrl}
+            target="_blank"
+            rel="noopener noreferrer sponsored"
+            onClick={() => recordLocalOutboundClick(product, bestOffer.storeName)}
+            className="w-full h-10 px-3 inline-flex items-center justify-center gap-1.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
+          >
+            <span className="truncate">
+              {t.checkPriceCta} {bestOffer.storeName}
+            </span>
+            <ArrowUpRight className="w-4 h-4 shrink-0" />
+          </a>
+
+          {showAdminTools && (
+            <button
+              type="button"
+              onClick={handleCopyDirectLink}
+              className={`mt-2 w-full h-9 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                copiedDirectLink
+                  ? 'bg-[#10B981]/15 border-[#10B981]/60 text-[#10B981]'
+                  : 'bg-[#070E22] hover:bg-[#070E22]/80 border-[#D4AF37]/30 hover:border-[#FACC15]/70 text-[#E5C158]'
+              }`}
+            >
+              {copiedDirectLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t.directLinkCopied}</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t.copyDirectLink}</span>
+                </>
               )}
-              {product.premiumVersionUrl && (
-                <a
-                  href={product.premiumVersionUrl}
-                  target="_blank"
-                  rel="noopener noreferrer sponsored"
-                  className="h-8 px-2.5 inline-flex items-center justify-center gap-1 bg-[#070E22] hover:bg-[#E5C158]/15 border border-[#D4AF37]/40 text-[#E5C158] text-[11px] font-semibold rounded-lg transition-colors truncate"
-                >
-                  <span className="truncate">{t.premiumAltBtn}</span>
-                  <ArrowUpRight className="w-3 h-3 shrink-0" />
-                </a>
-              )}
-            </div>
+            </button>
           )}
         </div>
       </div>
@@ -4153,6 +5391,8 @@ interface ProductDetailModalProps {
   currency: Currency;
   isWishlisted: boolean;
   onToggleWishlist: (id: string) => void;
+  siteUrl?: string;
+  showAdminTools?: boolean;
 }
 
 export function ProductDetailModal({
@@ -4162,11 +5402,28 @@ export function ProductDetailModal({
   currency,
   isWishlisted,
   onToggleWishlist,
+  siteUrl,
+  showAdminTools = false,
 }: ProductDetailModalProps) {
   const [showVideo, setShowVideo] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [copiedDirectLink, setCopiedDirectLink] = useState(false);
+
+  useEffect(() => {
+    setShowVideo(false);
+    setImgError(false);
+    setCopiedDirectLink(false);
+  }, [product?.id]);
 
   if (!product) return null;
+
+  const handleCopyDirectLink = async () => {
+    const ok = await copyTextToClipboard(getDirectProductUrl(product, siteUrl));
+    if (ok) {
+      setCopiedDirectLink(true);
+      setTimeout(() => setCopiedDirectLink(false), 2000);
+    }
+  };
 
   const t = COPY[lang];
   const title = lang === 'ar' ? product.nameAr : product.nameEn;
@@ -4189,6 +5446,7 @@ export function ProductDetailModal({
 
   const sortedOffers = getSortedStoreOffers(product);
   const bestOffer = sortedOffers[0];
+  const lastChecked = getLastPriceChecked(product);
 
   return (
     <div
@@ -4205,13 +5463,17 @@ export function ProductDetailModal({
         <div className="px-5 sm:px-6 py-4 bg-[#070E22] border-b border-[#D4AF37]/25 flex items-center justify-between gap-4 shrink-0">
           <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
             <span className="text-[#E5C158] font-semibold">{catLabel}</span>
-            <span className="text-slate-500">·</span>
-            <span className="text-[#10B981] font-bold tabular-nums">
-              {product.rating.toFixed(1)} ★
-            </span>
-            <span className="text-slate-400">
-              ({product.reviewCount.toLocaleString()} {t.reviews})
-            </span>
+            {product.reviewCount > 0 && (
+              <>
+                <span className="text-slate-500">·</span>
+                <span className="text-[#10B981] font-bold tabular-nums">
+                  {product.rating.toFixed(1)} ★
+                </span>
+                <span className="text-slate-400">
+                  ({product.reviewCount.toLocaleString()} {t.reviews})
+                </span>
+              </>
+            )}
             {product.isEditorsChoice && (
               <>
                 <span className="text-slate-500">·</span>
@@ -4269,10 +5531,10 @@ export function ProductDetailModal({
                     className="w-full h-full object-cover"
                   />
                 ) : product.imageUrl && !imgError ? (
-                  <img
+                  <SmoothProductImage
                     src={product.imageUrl}
                     alt={title}
-                    referrerPolicy="no-referrer"
+                    loading="eager"
                     onError={() => setImgError(true)}
                     className="w-full h-full object-cover"
                   />
@@ -4354,11 +5616,22 @@ export function ProductDetailModal({
                 </p>
               )}
 
-              {/* Listed Price Summary + Share */}
+              {/* Affiliate Disclosure + Shipping & Returns Notice right before the Buy Button */}
+              <div className="bg-[#070E22]/90 border border-[#D4AF37]/30 rounded-xl p-3.5 space-y-1.5 text-xs text-slate-200 leading-relaxed">
+                <p>{t.affiliateDisclosureBanner}</p>
+                <p className="text-[#E5C158] font-medium">{t.shippingReturnsNotice}</p>
+              </div>
+
+              {/* Last Checked Price Summary + Buy Button */}
               <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[#D4AF37]/20">
                 <div>
                   <p className="text-xs text-slate-300 font-medium">
-                    {t.priceWhenListed} · <span className="text-[#10B981] font-semibold">{bestOffer.storeName}</span>
+                    {t.lastCheckedPrefix} {lastChecked} ·{' '}
+                    <span className="text-[#10B981] font-semibold">
+                      {sortedOffers.length === 1
+                        ? `${t.availableAtStore} ${bestOffer.storeName}`
+                        : bestOffer.storeName}
+                    </span>
                   </p>
                   <div className="flex items-baseline gap-2.5 mt-0.5">
                     <span className="font-display text-3xl font-bold text-[#FACC15] tabular-nums">
@@ -4367,11 +5640,12 @@ export function ProductDetailModal({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <a
                     href={bestOffer.affiliateUrl}
                     target="_blank"
                     rel="noopener noreferrer sponsored"
+                    onClick={() => recordLocalOutboundClick(product, bestOffer.storeName)}
                     className="h-11 px-5 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] text-white text-sm font-bold rounded-lg transition-colors whitespace-nowrap"
                   >
                     <span>
@@ -4379,22 +5653,49 @@ export function ProductDetailModal({
                     </span>
                     <ArrowUpRight className="w-4 h-4" />
                   </a>
+                  {showAdminTools && (
+                    <button
+                      type="button"
+                      onClick={handleCopyDirectLink}
+                      className={`h-11 px-4 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                        copiedDirectLink
+                          ? 'bg-[#10B981]/15 border-[#10B981]/60 text-[#10B981]'
+                          : 'bg-[#070E22] hover:bg-[#070E22]/80 border-[#D4AF37]/35 hover:border-[#FACC15] text-[#E5C158]'
+                      }`}
+                    >
+                      {copiedDirectLink ? (
+                        <>
+                          <Check className="w-4 h-4 shrink-0" />
+                          <span>{t.directLinkCopied}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Link2 className="w-4 h-4 shrink-0" />
+                          <span>{t.copyDirectLink}</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                   <ShareMenu product={product} lang={lang} />
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Available Merchant Offers Table */}
+          {/* Available Merchant Offers Table (Only shows stores that actually exist) */}
           <div className="bg-[#070E22]/75 border border-[#D4AF37]/30 rounded-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-[#D4AF37]/20 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-display text-base sm:text-lg font-bold text-[#E5C158]">
-                  {t.globalStoreComparison}
+                  {sortedOffers.length === 1
+                    ? `${t.availableAtStore} ${bestOffer.storeName}`
+                    : t.globalStoreComparison}
                 </h3>
                 <p className="text-xs text-slate-300 mt-0.5">{t.lowestVerified}</p>
               </div>
-              <span className="text-xs font-medium text-slate-300">{t.priceWhenListed}</span>
+              <span className="text-xs font-medium text-slate-300">
+                {t.lastCheckedPrefix} {lastChecked}
+              </span>
             </div>
 
             <div className="divide-y divide-slate-800/80">
@@ -4411,7 +5712,9 @@ export function ProductDetailModal({
                       <span className="font-display text-sm sm:text-base font-bold text-white">
                         {offer.storeName}
                       </span>
-                      <span className="text-[11px] text-slate-400">{t.priceWhenListed}</span>
+                      <span className="text-[11px] text-slate-400">
+                        {t.lastCheckedPrefix} {lastChecked}
+                      </span>
                     </div>
 
                     <div className="flex items-center gap-4 ms-auto">
@@ -4426,6 +5729,7 @@ export function ProductDetailModal({
                         href={offer.affiliateUrl}
                         target="_blank"
                         rel="noopener noreferrer sponsored"
+                        onClick={() => recordLocalOutboundClick(product, offer.storeName)}
                         className={`h-9 px-4 inline-flex items-center gap-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
                           isPrimary
                             ? 'bg-[#EF4444] hover:bg-[#DC2626] text-white'
@@ -4433,7 +5737,7 @@ export function ProductDetailModal({
                         }`}
                       >
                         <span>
-                          {t.viewDealCta} {offer.storeName}
+                          {t.checkPriceCta} {offer.storeName}
                         </span>
                         <ArrowUpRight className="w-3.5 h-3.5" />
                       </a>
@@ -4544,29 +5848,66 @@ export function ProductDetailModal({
             </div>
           </div>
 
-          {/* Bottom Prominent Primary Purchase CTA */}
-          <div className="bg-[#070E22]/90 border border-[#D4AF37]/30 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <p className="text-xs text-slate-300 font-medium">
-                {t.priceWhenListed} · <span className="text-[#10B981] font-semibold">{bestOffer.storeName}</span>
-              </p>
-              <div className="flex items-baseline gap-2.5 mt-0.5">
-                <span className="font-display text-2xl sm:text-3xl font-bold text-[#FACC15] tabular-nums">
-                  {formatPrice(bestOffer.priceUsd, currency)}
-                </span>
+          {/* Bottom Shipping/Affiliate Notice & Prominent Primary Purchase CTA */}
+          <div className="bg-[#070E22]/90 border border-[#D4AF37]/30 rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="text-xs text-slate-200 space-y-1 border-b border-slate-800/80 pb-3">
+              <p>{t.affiliateDisclosureBanner}</p>
+              <p className="text-[#E5C158] font-medium">{t.shippingReturnsNotice}</p>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="text-xs text-slate-300 font-medium">
+                  {t.lastCheckedPrefix} {lastChecked} ·{' '}
+                  <span className="text-[#10B981] font-semibold">
+                    {sortedOffers.length === 1
+                      ? `${t.availableAtStore} ${bestOffer.storeName}`
+                      : bestOffer.storeName}
+                  </span>
+                </p>
+                <div className="flex items-baseline gap-2.5 mt-0.5">
+                  <span className="font-display text-2xl sm:text-3xl font-bold text-[#FACC15] tabular-nums">
+                    {formatPrice(bestOffer.priceUsd, currency)}
+                  </span>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {showAdminTools && (
+                  <button
+                    type="button"
+                    onClick={handleCopyDirectLink}
+                    className={`h-11 px-4 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      copiedDirectLink
+                        ? 'bg-[#10B981]/15 border-[#10B981]/60 text-[#10B981]'
+                        : 'bg-[#0F1938] hover:bg-[#0F1938]/80 border-[#D4AF37]/35 hover:border-[#FACC15] text-[#E5C158]'
+                    }`}
+                  >
+                    {copiedDirectLink ? (
+                      <>
+                        <Check className="w-4 h-4 shrink-0" />
+                        <span>{t.directLinkCopied}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="w-4 h-4 shrink-0" />
+                        <span>{t.copyDirectLink}</span>
+                      </>
+                    )}
+                  </button>
+                )}
+                <a
+                  href={bestOffer.affiliateUrl}
+                  target="_blank"
+                  rel="noopener noreferrer sponsored"
+                  onClick={() => recordLocalOutboundClick(product, bestOffer.storeName)}
+                  className="h-11 px-6 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] text-white text-sm font-bold rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <span>
+                    {t.checkPriceCta} {bestOffer.storeName}
+                  </span>
+                  <ArrowUpRight className="w-4 h-4" />
+                </a>
               </div>
             </div>
-            <a
-              href={bestOffer.affiliateUrl}
-              target="_blank"
-              rel="noopener noreferrer sponsored"
-              className="h-11 px-6 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] text-white text-sm font-bold rounded-lg transition-colors whitespace-nowrap"
-            >
-              <span>
-                {t.checkPriceCta} {bestOffer.storeName}
-              </span>
-              <ArrowUpRight className="w-4 h-4" />
-            </a>
           </div>
         </div>
       </div>
@@ -4578,12 +5919,14 @@ interface DealConciergeSectionProps {
   lang: Language;
   currency: Currency;
   fulfilledRequests: PublicFulfilledRequest[];
+  activeStores?: StoreName[];
 }
 
 export function DealConciergeSection({
   lang,
   currency,
   fulfilledRequests,
+  activeStores = [],
 }: DealConciergeSectionProps) {
   const t = COPY[lang];
   const [name, setName] = useState('');
@@ -4594,12 +5937,22 @@ export function DealConciergeSection({
   const [errorMsg, setErrorMsg] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
+    const trimmedQuery = productQuery.trim();
     const numericBudget = Number(budgetUsd);
-    if (!name.trim() || !email.trim() || !productQuery.trim() || !Number.isFinite(numericBudget) || numericBudget <= 0) {
+
+    if (
+      !trimmedName ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) ||
+      !trimmedQuery ||
+      !Number.isFinite(numericBudget) ||
+      numericBudget <= 0
+    ) {
       setErrorMsg(
         lang === 'ar'
           ? 'يرجى تعبئة الاسم والبريد الإلكتروني واسم المنتج والميزانية بشكل صحيح.'
@@ -4610,16 +5963,33 @@ export function DealConciergeSection({
 
     setSubmitting(true);
     try {
-      const result = submitLocalCustomerRequest({
-        name: name.trim(),
-        email: email.trim(),
-        productQuery: productQuery.trim(),
-        budgetUsd: numericBudget,
+      const web3Result = await submitToWeb3Forms({
+        subject: `NovaPicks Product Request: ${trimmedQuery}`,
+        from_name: 'NovaPicks Storefront',
+        form_type: 'Request Any Product',
+        name: trimmedName,
+        email: trimmedEmail,
+        product: trimmedQuery,
+        budget_usd: Number(numericBudget.toFixed(2)),
+        language: lang,
       });
-      if (!result.ok) {
-        setErrorMsg(result.error);
+
+      if (!web3Result.ok) {
+        setErrorMsg(
+          lang === 'ar'
+            ? 'تعذّر إرسال الطلب حالياً. يرجى المحاولة مرة أخرى.'
+            : web3Result.error
+        );
         return;
       }
+
+      submitLocalCustomerRequest({
+        name: trimmedName,
+        email: trimmedEmail,
+        productQuery: trimmedQuery,
+        budgetUsd: numericBudget,
+      });
+
       setSubmitted(true);
       setName('');
       setEmail('');
@@ -4650,17 +6020,20 @@ export function DealConciergeSection({
             <p className="text-sm sm:text-[15px] text-white/95 leading-relaxed">
               {t.conciergeSubtitle}
             </p>
-            <div className="pt-2 flex flex-wrap items-center gap-3 text-xs font-semibold text-[#E5C158]">
-              <span>Amazon</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>eBay</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>AliExpress</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>Temu</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>Walmart</span>
-            </div>
+            {activeStores.length > 0 && (
+              <div className="pt-2 flex flex-wrap items-center gap-3 text-xs font-semibold text-[#E5C158]">
+                {activeStores.map((storeName, idx) => (
+                  <Fragment key={storeName}>
+                    {idx > 0 && (
+                      <span className="text-slate-500" aria-hidden="true">
+                        ·
+                      </span>
+                    )}
+                    <span>{storeName}</span>
+                  </Fragment>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Registration & Request Form */}
@@ -4695,10 +6068,11 @@ export function DealConciergeSection({
                     <input
                       type="text"
                       required
+                      disabled={submitting}
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder={lang === 'ar' ? 'الاسم الكريم' : 'Alex Morgan'}
-                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15] disabled:opacity-60"
                     />
                   </div>
                   <div>
@@ -4708,10 +6082,11 @@ export function DealConciergeSection({
                     <input
                       type="email"
                       required
+                      disabled={submitting}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15] disabled:opacity-60"
                     />
                   </div>
                 </div>
@@ -4724,6 +6099,7 @@ export function DealConciergeSection({
                     <input
                       type="text"
                       required
+                      disabled={submitting}
                       value={productQuery}
                       onChange={(e) => setProductQuery(e.target.value)}
                       placeholder={
@@ -4731,7 +6107,7 @@ export function DealConciergeSection({
                           ? 'مثال: مكنسة روبوت ذكية أو طاحونة قهوة احترافية'
                           : 'e.g. Roborock S8 Ultra or Compact Espresso Grinder'
                       }
-                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15] disabled:opacity-60"
                     />
                   </div>
                   <div>
@@ -4741,12 +6117,13 @@ export function DealConciergeSection({
                     <input
                       type="number"
                       required
+                      disabled={submitting}
                       min="1"
                       step="1"
                       value={budgetUsd}
                       onChange={(e) => setBudgetUsd(e.target.value)}
                       placeholder="150"
-                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-[#FACC15] placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+                      className="w-full h-10 px-3 text-sm bg-[#0F1938] text-[#FACC15] placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-[#FACC15] disabled:opacity-60"
                     />
                   </div>
                 </div>
@@ -4760,10 +6137,21 @@ export function DealConciergeSection({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full h-11 bg-[#EF4444] hover:bg-[#DC2626] disabled:opacity-60 text-white text-sm font-bold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
+                  className="w-full h-11 bg-[#EF4444] hover:bg-[#DC2626] disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-bold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                 >
-                  <Sparkles className="w-4 h-4" />
-                  <span>{submitting ? '...' : t.conciergeSubmitBtn}</span>
+                  {submitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      <span>
+                        {lang === 'ar' ? 'جاري إرسال طلبك...' : 'Sending your request...'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4 shrink-0" />
+                      <span>{t.conciergeSubmitBtn}</span>
+                    </>
+                  )}
                 </button>
               </form>
             )}
@@ -4843,7 +6231,7 @@ export function NewsletterSection({ lang }: NewsletterSectionProps) {
   const [errorMsg, setErrorMsg] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
 
-  const handleSubscribe = (e: FormEvent) => {
+  const handleSubscribe = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     const trimmed = email.trim();
@@ -4856,14 +6244,25 @@ export function NewsletterSection({ lang }: NewsletterSectionProps) {
 
     setSubmitting(true);
     try {
-      const result = subscribeLocalNewsletter(trimmed, lang);
-      if (!result.ok) {
-        setErrorMsg(result.error);
+      const web3Result = await submitToWeb3Forms({
+        subject: 'NovaPicks VIP Newsletter Subscription',
+        from_name: 'NovaPicks Storefront',
+        form_type: 'Newsletter Subscription',
+        email: trimmed,
+        language: lang,
+      });
+
+      if (!web3Result.ok) {
+        setErrorMsg(
+          lang === 'ar'
+            ? 'تعذّر إرسال الاشتراك حالياً. يرجى المحاولة مرة أخرى.'
+            : web3Result.error
+        );
         return;
       }
-      setStatusMessage(
-        result.alreadySubscribed ? t.newsletterAlreadySubscribed : t.newsletterSuccess
-      );
+
+      subscribeLocalNewsletter(trimmed, lang);
+      setStatusMessage(t.newsletterSuccess);
       setEmail('');
     } finally {
       setSubmitting(false);
@@ -4914,19 +6313,29 @@ export function NewsletterSection({ lang }: NewsletterSectionProps) {
                   <input
                     type="email"
                     required
+                    disabled={submitting}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={t.newsletterEmailPlaceholder}
                     aria-label={t.newsletterEmailPlaceholder}
-                    className="flex-1 h-11 px-3.5 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+                    className="flex-1 h-11 px-3.5 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#FACC15] disabled:opacity-60"
                   />
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="h-11 px-5 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] disabled:opacity-60 text-white text-sm font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
+                    className="h-11 px-5 inline-flex items-center justify-center gap-2 bg-[#EF4444] hover:bg-[#DC2626] disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15]"
                   >
-                    <Sparkles className="w-4 h-4 shrink-0" />
-                    <span>{submitting ? '...' : t.newsletterSubscribeBtn}</span>
+                    {submitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                        <span>{lang === 'ar' ? 'جاري الاشتراك...' : 'Subscribing...'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4 shrink-0" />
+                        <span>{t.newsletterSubscribeBtn}</span>
+                      </>
+                    )}
                   </button>
                 </div>
 
@@ -4960,7 +6369,7 @@ interface AdminModalProps {
   onFulfilledUpdated: (fulfilled: PublicFulfilledRequest[]) => void;
 }
 
-type AdminTab = 'form' | 'manage' | 'requests' | 'newsletter' | 'seo';
+type AdminTab = 'form' | 'manage' | 'requests' | 'newsletter' | 'analytics' | 'seo';
 
 type StoreOfferDraftMap = Record<StoreName, { priceUsd: string; affiliateUrl: string }>;
 
@@ -4982,6 +6391,9 @@ interface ProductFormState {
   originalPriceUsd: string;
   rating: string;
   reviewCount: string;
+  code: string;
+  searchKeywords: string;
+  lastPriceChecked: string;
   imageUrl: string;
   videoUrl: string;
   descriptionEn: string;
@@ -5004,6 +6416,8 @@ interface ProductFormState {
   isProductOfTheDay: boolean;
   isWeeklyTrend: boolean;
   isEditorsChoice: boolean;
+  isTodaysPick: boolean;
+  todaysPickOrder: '' | '1' | '2' | '3';
 }
 
 function createEmptyForm(): ProductFormState {
@@ -5013,7 +6427,10 @@ function createEmptyForm(): ProductFormState {
     category: 'smart-home',
     originalPriceUsd: '',
     rating: '4.9',
-    reviewCount: '150',
+    reviewCount: '0',
+    code: '',
+    searchKeywords: '',
+    lastPriceChecked: DEFAULT_LAST_PRICE_CHECKED,
     imageUrl: '',
     videoUrl: '',
     descriptionEn: '',
@@ -5036,6 +6453,8 @@ function createEmptyForm(): ProductFormState {
     isProductOfTheDay: false,
     isWeeklyTrend: false,
     isEditorsChoice: true,
+    isTodaysPick: false,
+    todaysPickOrder: '',
   };
 }
 
@@ -5111,6 +6530,9 @@ export function AdminModal({
   const [sitemapCopied, setSitemapCopied] = useState(false);
   const [seoSavedMsg, setSeoSavedMsg] = useState('');
 
+  const [analyticsData, setAnalyticsData] = useState<LocalAnalyticsData>(() => loadLocalAnalytics());
+  const [confirmResetAnalytics, setConfirmResetAnalytics] = useState(false);
+
   useEffect(() => {
     setGscCode(settings.gscVerificationCode);
     setSiteUrl(settings.siteUrl);
@@ -5146,6 +6568,8 @@ export function AdminModal({
       : '';
     const best = getBestStoreOffer(selected);
 
+    const lastCheckedLabel = getLastPriceChecked(selected);
+
     if (broadcastLang === 'ar') {
       const bullets = (
         selected.prosAr.length > 0 ? selected.prosAr : selected.highlightsAr
@@ -5153,11 +6577,13 @@ export function AdminModal({
         .slice(0, 3)
         .map((b) => `• ${b}`)
         .join('\n');
-      setBroadcastSubject(`✨ ترشيح نوفا بيكس: ${selected.nameAr} (السعر وقت الإدراج $${best.priceUsd})`);
+      setBroadcastSubject(
+        `✨ ترشيح نوفا بيكس: ${selected.nameAr} ($${best.priceUsd} · آخر فحص للسعر: ${lastCheckedLabel})`
+      );
       setBroadcastBody(
         `مرحباً،\n\nاخترنا لك اليوم منتجاً عملياً مميزاً لحياتك اليومية من منصة نوفا بيكس (NovaPicks):\n\n` +
           `📌 المنتج: ${selected.nameAr}\n` +
-          `💰 السعر وقت الإدراج: $${best.priceUsd} عبر ${best.storeName} (قابل للتغيير في صفحة التاجر)\n` +
+          `💰 السعر (آخر فحص: ${lastCheckedLabel}): $${best.priceUsd} عبر ${best.storeName} (قابل للتغيير في صفحة التاجر)\n` +
           (imageLink ? `🖼️ رابط صورة المنتج: ${imageLink}\n` : '') +
           `\nأهم الفوائد لحياتك اليومية:\n${bullets || `• ${selected.descriptionAr}`}\n\n` +
           `🔎 اطلع على المراجعة الكاملة والعيوب الصريحة وطريقة التشغيل وروابط المتاجر عبر الرابط المباشر:\n${productLink}\n\n` +
@@ -5171,12 +6597,12 @@ export function AdminModal({
         .map((b) => `• ${b}`)
         .join('\n');
       setBroadcastSubject(
-        `✨ NovaPicks Smart Find: ${selected.nameEn} (Listed at $${best.priceUsd})`
+        `✨ NovaPicks Smart Find: ${selected.nameEn} ($${best.priceUsd} · Last checked: ${lastCheckedLabel})`
       );
       setBroadcastBody(
         `Hi there,\n\nHere is today's handpicked daily-life gadget from NovaPicks:\n\n` +
           `📌 Product: ${selected.nameEn}\n` +
-          `💰 Price when listed: $${best.priceUsd} on ${best.storeName} (subject to change)\n` +
+          `💰 Price (Last checked: ${lastCheckedLabel}): $${best.priceUsd} on ${best.storeName} (subject to change)\n` +
           (imageLink ? `🖼️ Product Image: ${imageLink}\n` : '') +
           `\nWhy it helps your daily routine:\n${bullets || `• ${selected.descriptionEn}`}\n\n` +
           `🔎 Read our full honest breakdown (including cons, setup guide & merchant links):\n${productLink}\n\n` +
@@ -5215,6 +6641,7 @@ export function AdminModal({
     if (open && token) {
       fetchAdminRequests();
       fetchAdminSubscribers();
+      setAnalyticsData(loadLocalAnalytics());
     }
   }, [open, token]);
 
@@ -5339,13 +6766,20 @@ export function AdminModal({
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const parsedReviewCount = Number(form.reviewCount);
     const payload = {
       nameEn: form.nameEn,
       nameAr: form.nameAr || form.nameEn,
       category: form.category,
       originalPriceUsd: form.originalPriceUsd ? Number(form.originalPriceUsd) : undefined,
       rating: Number(form.rating) || 4.8,
-      reviewCount: Number(form.reviewCount) || 120,
+      reviewCount:
+        Number.isFinite(parsedReviewCount) && parsedReviewCount > 0
+          ? Math.round(parsedReviewCount)
+          : 0,
+      code: form.code.trim(),
+      searchKeywords: form.searchKeywords.trim() || undefined,
+      lastPriceChecked: form.lastPriceChecked.trim() || DEFAULT_LAST_PRICE_CHECKED,
       imageUrl: form.imageUrl,
       videoUrl: form.videoUrl,
       descriptionEn: form.descriptionEn,
@@ -5370,6 +6804,10 @@ export function AdminModal({
       isProductOfTheDay: form.isProductOfTheDay,
       isWeeklyTrend: form.isWeeklyTrend,
       isEditorsChoice: form.isEditorsChoice,
+      isTodaysPick: Boolean(form.todaysPickOrder) || form.isTodaysPick,
+      todaysPickOrder: form.todaysPickOrder
+        ? (Number(form.todaysPickOrder) as 1 | 2 | 3)
+        : null,
     };
 
     try {
@@ -5627,11 +7065,21 @@ export function AdminModal({
 
   const handleQuickToggle = async (
     product: Product,
-    field: 'isProductOfTheDay' | 'isWeeklyTrend' | 'isEditorsChoice'
+    field: 'isProductOfTheDay' | 'isWeeklyTrend' | 'isEditorsChoice' | 'isTodaysPick'
   ) => {
     if (!token) return;
     try {
       const nextProducts = await updateLocalProduct(product.id, { [field]: !product[field] });
+      onCatalogUpdated(nextProducts);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSetTodaysPickOrder = async (productId: string, order: 1 | 2 | 3 | null) => {
+    if (!token) return;
+    try {
+      const nextProducts = await updateLocalTodaysPickPosition(productId, order);
       onCatalogUpdated(nextProducts);
     } catch {
       // ignore
@@ -5698,6 +7146,48 @@ export function AdminModal({
       setBackupFeedback({
         type: 'err',
         msg: lang === 'ar' ? 'تعذر تصدير النسخة الاحتياطية.' : 'Failed to export backup file.',
+      });
+    }
+  };
+
+  const handleExportPublishedSeedCatalog = () => {
+    if (!token) return;
+    try {
+      const exportedAt = new Date().toISOString();
+      const tsContent = generatePublishedSeedCatalogTsContent(products, settings, exportedAt);
+      const blob = new Blob([tsContent], {
+        type: 'text/typescript;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'seedCatalog.ts';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      const picksSummary = ([1, 2, 3] as const)
+        .map((slot) => {
+          const item = products.find((p) => p.todaysPickOrder === slot);
+          return item
+            ? `#${slot} ${item.code ? `[${item.code}] ` : ''}${item.nameEn.slice(0, 24)}`
+            : `#${slot} —`;
+        })
+        .join(', ');
+      setBackupFeedback({
+        type: 'ok',
+        msg:
+          lang === 'ar'
+            ? `✓ تم تصدير seedCatalog.ts جاهز للنشر (${products.length} منتجاً). ارفعه مكان src/data/seedCatalog.ts ليظهر لكل الزوار الجدد فوراً. (${picksSummary})`
+            : `✓ Exported published seedCatalog.ts (${products.length} products). Replace src/data/seedCatalog.ts in your repo to publish live to all fresh browsers. (${picksSummary})`,
+      });
+    } catch {
+      setBackupFeedback({
+        type: 'err',
+        msg:
+          lang === 'ar'
+            ? 'تعذر إنشاء ملف seedCatalog.ts المنشور.'
+            : 'Failed to generate published seedCatalog.ts file.',
       });
     }
   };
@@ -5781,7 +7271,10 @@ export function AdminModal({
       category: product.category,
       originalPriceUsd: product.originalPriceUsd ? String(product.originalPriceUsd) : '',
       rating: String(product.rating),
-      reviewCount: String(product.reviewCount),
+      reviewCount: String(product.reviewCount ?? 0),
+      code: product.code || '',
+      searchKeywords: product.searchKeywords || '',
+      lastPriceChecked: getLastPriceChecked(product),
       imageUrl: product.imageUrl,
       videoUrl: product.videoUrl || '',
       descriptionEn: product.descriptionEn,
@@ -5804,6 +7297,13 @@ export function AdminModal({
       isProductOfTheDay: product.isProductOfTheDay,
       isWeeklyTrend: product.isWeeklyTrend,
       isEditorsChoice: product.isEditorsChoice,
+      isTodaysPick: Boolean(product.isTodaysPick) || Boolean(product.todaysPickOrder),
+      todaysPickOrder:
+        product.todaysPickOrder === 1 ||
+        product.todaysPickOrder === 2 ||
+        product.todaysPickOrder === 3
+          ? (String(product.todaysPickOrder) as '1' | '2' | '3')
+          : '',
     });
     setFormFeedback(null);
     setTab('form');
@@ -6119,6 +7619,22 @@ export function AdminModal({
                   <Globe className="w-3.5 h-3.5" />
                   <span>{t.seoTab}</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('analytics');
+                    setConfirmResetAnalytics(false);
+                    setAnalyticsData(loadLocalAnalytics());
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                    tab === 'analytics'
+                      ? 'bg-[#FACC15] text-[#070E22]'
+                      : 'bg-[#070E22] border border-[#D4AF37]/25 text-slate-200 hover:border-[#D4AF37]/60'
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>{t.analyticsTab}</span>
+                </button>
               </div>
 
               {/* TAB 1: Add / Edit Product with 6 Global Store Prices */}
@@ -6427,16 +7943,77 @@ export function AdminModal({
                     </div>
                   </div>
 
+                  {/* Review Count, Last Price Checked, Exact Code & Extra Keywords */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#E5C158] mb-1">
+                        {lang === 'ar'
+                          ? 'عدد التقييمات (0 لإخفاء النجوم)'
+                          : 'Review Count (0 hides rating)'}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={form.reviewCount}
+                        onChange={(e) => setForm({ ...form, reviewCount: e.target.value })}
+                        placeholder="0"
+                        className="w-full h-10 px-3 text-sm bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#E5C158] mb-1">
+                        {lang === 'ar' ? 'تاريخ آخر فحص للسعر' : 'Last Price Checked'}
+                      </label>
+                      <input
+                        type="text"
+                        value={form.lastPriceChecked}
+                        onChange={(e) => setForm({ ...form, lastPriceChecked: e.target.value })}
+                        placeholder="Dec 16, 2026"
+                        className="w-full h-10 px-3 text-sm bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#FACC15] mb-1">
+                        {lang === 'ar' ? 'كود البحث المباشر (Code)' : 'Exact Search Code (Optional)'}
+                      </label>
+                      <input
+                        type="text"
+                        value={form.code}
+                        onChange={(e) =>
+                          setForm({ ...form, code: e.target.value.toUpperCase() })
+                        }
+                        placeholder="e.g. VACUUM01, NECK01, SCALE01"
+                        dir="ltr"
+                        className="w-full h-10 px-3 text-sm font-mono bg-[#070E22] text-[#FACC15] border border-[#FACC15]/40 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#E5C158] mb-1">
+                        {lang === 'ar'
+                          ? 'كلمات مفتاحية إضافية (اختياري)'
+                          : 'Extra Keywords (Optional)'}
+                      </label>
+                      <input
+                        type="text"
+                        value={form.searchKeywords}
+                        onChange={(e) => setForm({ ...form, searchKeywords: e.target.value })}
+                        placeholder="cordless stick vacuum, cordless..."
+                        className="w-full h-10 px-3 text-sm bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg"
+                      />
+                    </div>
+                  </div>
+
                   {/* 6 Global Stores Price & Affiliate Link Grid */}
                   <div className="bg-[#070E22]/80 border border-[#D4AF37]/30 rounded-xl p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-xs font-bold text-[#FACC15]">
                         {lang === 'ar'
-                          ? 'روابط المتاجر والأسعار وقت الإدراج (أدخل السعر ورابط العمولة للمتاجر المتوفرة)'
-                          : 'Merchant Offers & Listed Prices (Enter Price & Affiliate URL for available stores)'}
+                          ? 'روابط المتاجر والأسعار (أدخل السعر ورابط العمولة للمتاجر المتوفرة فقط)'
+                          : 'Merchant Offers & Prices (Enter Price & Affiliate URL for available stores only)'}
                       </h3>
                       <span className="text-[11px] font-medium text-slate-300">
-                        {t.priceWhenListed}
+                        {t.lastCheckedPrefix} {form.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED}
                       </span>
                     </div>
 
@@ -6807,6 +8384,29 @@ export function AdminModal({
                       <Zap className="w-3.5 h-3.5 text-[#EF4444]" />
                       <span>{t.showInTrendingLabel}</span>
                     </label>
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#FACC15]">
+                      <Sparkles className="w-3.5 h-3.5 text-[#FACC15]" />
+                      <span>
+                        {lang === 'ar' ? 'ترتيب مختارات اليوم:' : "Today's Picks Position:"}
+                      </span>
+                      <select
+                        value={form.todaysPickOrder}
+                        onChange={(e) => {
+                          const val = e.target.value as '' | '1' | '2' | '3';
+                          setForm({
+                            ...form,
+                            todaysPickOrder: val,
+                            isTodaysPick: val !== '',
+                          });
+                        }}
+                        className="h-8 px-2 text-xs font-bold bg-[#070E22] text-[#FACC15] border border-[#D4AF37]/40 rounded-lg cursor-pointer"
+                      >
+                        <option value="">{lang === 'ar' ? 'غير مثبت' : 'Not Pinned'}</option>
+                        <option value="1">{lang === 'ar' ? 'المركز #1' : 'Position #1'}</option>
+                        <option value="2">{lang === 'ar' ? 'المركز #2' : 'Position #2'}</option>
+                        <option value="3">{lang === 'ar' ? 'المركز #3' : 'Position #3'}</option>
+                      </select>
+                    </label>
                     <label className="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
                       <input
                         type="checkbox"
@@ -6871,6 +8471,15 @@ export function AdminModal({
                           : 'Manage existing items, export/import JSON backups, or clear all demo products in one click.'}
                       </p>
                       <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleExportPublishedSeedCatalog}
+                          className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] text-[#050A18] text-xs font-extrabold shadow-lg shadow-amber-500/20 cursor-pointer transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Export Published Catalog (seedCatalog.ts)</span>
+                        </button>
+
                         <button
                           type="button"
                           onClick={handleExportBackup}
@@ -6943,6 +8552,76 @@ export function AdminModal({
                     )}
                   </div>
 
+                  {products.length > 0 && (
+                    <div className="p-4 rounded-xl border border-[#FACC15]/35 bg-[#070E22]/85 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#FACC15] inline-flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>
+                            {lang === 'ar'
+                              ? 'ترتيب عرض «مختارات اليوم» يدوياً (#1، #2، #3)'
+                              : "Manual Today's Picks Order (Positions #1, #2, #3)"}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleExportPublishedSeedCatalog}
+                          className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#FACC15]/15 hover:bg-[#FACC15]/25 border border-[#FACC15]/45 text-[#FACC15] text-[11px] font-bold cursor-pointer transition-colors"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Export Published Catalog (seedCatalog.ts)</span>
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        {([1, 2, 3] as const).map((slot) => {
+                          const assigned = products.find((p) => p.todaysPickOrder === slot);
+                          return (
+                            <div
+                              key={slot}
+                              className="p-2.5 rounded-lg bg-[#0F1938] border border-[#D4AF37]/25 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                                <span className="text-[#FACC15]">#{slot}</span>
+                                {assigned && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleSetTodaysPickOrder(assigned.id, null)}
+                                    className="text-slate-400 hover:text-[#EF4444] cursor-pointer"
+                                  >
+                                    {lang === 'ar' ? 'إزالة' : 'Clear'}
+                                  </button>
+                                )}
+                              </div>
+                              <select
+                                aria-label={`Today's Pick Position #${slot}`}
+                                value={assigned?.id || ''}
+                                onChange={(e) => {
+                                  const selectedId = e.target.value;
+                                  if (selectedId) {
+                                    void handleSetTodaysPickOrder(selectedId, slot);
+                                  } else if (assigned) {
+                                    void handleSetTodaysPickOrder(assigned.id, null);
+                                  }
+                                }}
+                                className="w-full h-9 px-2 text-xs bg-[#070E22] text-white border border-[#D4AF37]/30 rounded-lg cursor-pointer"
+                              >
+                                <option value="">
+                                  {lang === 'ar' ? '— تلقائي / غير محدد —' : '— Auto / Unassigned —'}
+                                </option>
+                                {products.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.code ? `[${p.code}] ` : ''}
+                                    {lang === 'ar' ? p.nameAr : p.nameEn}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {products.length === 0 ? (
                     <div className="py-10 text-center border border-dashed border-[#D4AF37]/30 rounded-xl bg-[#070E22]/50">
                       <p className="text-sm font-semibold text-[#E5C158]">
@@ -6970,7 +8649,7 @@ export function AdminModal({
                           className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-[#D4AF37]/20 bg-[#070E22]/70"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2 text-xs text-slate-300">
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
                               <span className="font-semibold text-[#10B981]">
                                 {product.storeName}
                               </span>
@@ -6983,6 +8662,14 @@ export function AdminModal({
                                 {(product.storeOffers?.length || 1)}{' '}
                                 {lang === 'ar' ? 'متاجر' : 'stores'}
                               </span>
+                              {product.code && (
+                                <>
+                                  <span>·</span>
+                                  <span className="text-[11px] font-mono font-bold text-[#FACC15]">
+                                    {product.code}
+                                  </span>
+                                </>
+                              )}
                             </div>
                             <p className="text-sm font-semibold text-white truncate">
                               {lang === 'ar' ? product.nameAr : product.nameEn}
@@ -6990,6 +8677,35 @@ export function AdminModal({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <div className="inline-flex items-center rounded-lg border border-slate-700 overflow-hidden bg-[#0F1938]">
+                              {([1, 2, 3] as const).map((slot) => {
+                                const isActiveSlot = product.todaysPickOrder === slot;
+                                return (
+                                  <button
+                                    key={slot}
+                                    type="button"
+                                    onClick={() =>
+                                      void handleSetTodaysPickOrder(
+                                        product.id,
+                                        isActiveSlot ? null : slot
+                                      )
+                                    }
+                                    title={
+                                      lang === 'ar'
+                                        ? `تعيين في مختارات اليوم #${slot}`
+                                        : `Assign to Today's Picks #${slot}`
+                                    }
+                                    className={`px-2 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                                      isActiveSlot
+                                        ? 'bg-[#FACC15] text-[#070E22]'
+                                        : 'text-slate-300 hover:text-[#FACC15]'
+                                    }`}
+                                  >
+                                    #{slot}
+                                  </button>
+                                );
+                              })}
+                            </div>
                             <button
                               type="button"
                               onClick={() => handleQuickToggle(product, 'isProductOfTheDay')}
@@ -7543,6 +9259,226 @@ export function AdminModal({
                   </div>
                 </div>
               )}
+
+              {/* TAB 6: Privacy-Friendly Click & UTM Analytics (Local Browser Storage Only) */}
+              {tab === 'analytics' && (
+                <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                    <div>
+                      <h3 className="font-display text-base font-bold text-[#FACC15] flex items-center gap-2">
+                        <BarChart3 className="w-4 h-4 text-[#10B981]" />
+                        <span>{t.analyticsTab}</span>
+                      </h3>
+                      <p className="text-xs text-slate-300 mt-1">
+                        {lang === 'ar'
+                          ? 'يتم تتبع نقرات المتاجر وفتح تفاصيل المنتجات ومصادر الزيارات (UTM) محلياً في المتصفح فقط لحماية خصوصية الزوار.'
+                          : 'Outbound store clicks, product detail opens, and incoming UTM sources (?utm_source=...) are stored locally in this browser only — zero third-party trackers.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAnalyticsData(loadLocalAnalytics());
+                          setConfirmResetAnalytics(false);
+                        }}
+                        className="h-9 px-3 inline-flex items-center gap-1.5 bg-[#0F1938] hover:bg-slate-800 border border-[#D4AF37]/30 text-[#E5C158] text-xs font-semibold rounded-lg cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'تحديث' : 'Refresh'}</span>
+                      </button>
+
+                      {confirmResetAnalytics ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAnalyticsData(resetLocalAnalytics());
+                              setConfirmResetAnalytics(false);
+                            }}
+                            className="h-9 px-3 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg cursor-pointer"
+                          >
+                            {lang === 'ar' ? 'تأكيد المسح' : 'Confirm Reset'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmResetAnalytics(false)}
+                            className="h-9 px-3 bg-[#0F1938] border border-slate-600 text-slate-200 text-xs font-semibold rounded-lg cursor-pointer"
+                          >
+                            {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetAnalytics(true)}
+                          className="h-9 px-3 inline-flex items-center gap-1.5 bg-[#070E22] hover:bg-red-950/60 border border-red-500/35 text-red-300 text-xs font-semibold rounded-lg cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{lang === 'ar' ? 'تصفير الإحصائيات' : 'Reset Stats'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Summary KPI Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                      <p className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                        <MousePointerClick className="w-4 h-4 text-[#EF4444]" />
+                        <span>
+                          {lang === 'ar' ? 'إجمالي نقرات المتاجر' : 'Total Outbound Store Clicks'}
+                        </span>
+                      </p>
+                      <p className="mt-2 font-display text-3xl font-bold text-[#FACC15] tabular-nums">
+                        {analyticsData.totalOutboundClicks.toLocaleString()}
+                      </p>
+                    </div>
+
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                      <p className="text-xs font-medium text-slate-300">
+                        {lang === 'ar' ? 'مرات فتح تفاصيل المنتجات' : 'Product Detail Opens'}
+                      </p>
+                      <p className="mt-2 font-display text-3xl font-bold text-[#10B981] tabular-nums">
+                        {analyticsData.totalProductOpens.toLocaleString()}
+                      </p>
+                    </div>
+
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/30 rounded-xl p-4">
+                      <p className="text-xs font-medium text-slate-300">
+                        {lang === 'ar' ? 'إجمالي زيارات UTM المسجلة' : 'Tracked UTM Visits'}
+                      </p>
+                      <p className="mt-2 font-display text-3xl font-bold text-[#E5C158] tabular-nums">
+                        {Object.values(analyticsData.utmSources)
+                          .reduce((acc, val) => acc + val, 0)
+                          .toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Incoming UTM Sources & Store Breakdown */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/25 rounded-xl p-4 space-y-3">
+                      <h4 className="text-sm font-bold text-[#E5C158]">
+                        {lang === 'ar' ? 'مصادر الزيارات (UTM Sources)' : 'Incoming UTM Sources'}
+                      </h4>
+                      {Object.keys(analyticsData.utmSources).length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          {lang === 'ar'
+                            ? 'لم يتم رصد روابط UTM بعد (مثال: ?utm_source=instagram أو tiktok).'
+                            : 'No UTM source visits recorded yet (e.g. ?utm_source=instagram, tiktok, youtube, facebook).'}
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {Object.entries(analyticsData.utmSources)
+                            .sort((a, b) => b[1] - a[1])
+                            .map(([source, count]) => (
+                              <div
+                                key={source}
+                                className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[#0F1938]/80 border border-[#D4AF37]/15 text-xs"
+                              >
+                                <span className="font-mono font-semibold text-white">{source}</span>
+                                <span className="font-bold text-[#FACC15] tabular-nums">
+                                  {count.toLocaleString()}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="bg-[#070E22]/85 border border-[#D4AF37]/25 rounded-xl p-4 space-y-3">
+                      <h4 className="text-sm font-bold text-[#E5C158]">
+                        {lang === 'ar' ? 'نقرات المتاجر حسب المنصة' : 'Outbound Clicks by Store'}
+                      </h4>
+                      {Object.keys(analyticsData.storeClicks).length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          {lang === 'ar'
+                            ? 'لم يتم تسجيل نقرات على أزرار المتاجر حتى الآن.'
+                            : 'No outbound store clicks recorded yet.'}
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {Object.entries(analyticsData.storeClicks)
+                            .sort((a, b) => b[1] - a[1])
+                            .map(([storeName, count]) => (
+                              <div
+                                key={storeName}
+                                className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[#0F1938]/80 border border-[#D4AF37]/15 text-xs"
+                              >
+                                <span className="font-semibold text-[#10B981]">{storeName}</span>
+                                <span className="font-bold text-[#FACC15] tabular-nums">
+                                  {count.toLocaleString()}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Top-Clicked Products Table */}
+                  <div className="bg-[#070E22]/85 border border-[#D4AF37]/25 rounded-xl p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-sm font-bold text-[#E5C158]">
+                        {lang === 'ar' ? 'المنتجات الأكثر تفاعلاً ونقراً' : 'Top-Clicked Products'}
+                      </h4>
+                      <span className="text-[11px] text-slate-400">
+                        {lang === 'ar' ? 'آخر تحديث:' : 'Last updated:'}{' '}
+                        {new Date(analyticsData.updatedAt).toLocaleString()}
+                      </span>
+                    </div>
+
+                    {Object.keys(analyticsData.products).length === 0 ? (
+                      <p className="text-xs text-slate-400">
+                        {lang === 'ar'
+                          ? 'ستظهر هنا المنتجات الأكثر نقراً فور تفاعل الزوار مع بطاقات المنتجات.'
+                          : 'Top-clicked products will appear here as visitors open details or click store buttons.'}
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs text-start border-collapse">
+                          <thead>
+                            <tr className="border-b border-[#D4AF37]/20 text-slate-300">
+                              <th className="py-2 px-2 text-start font-semibold">
+                                {lang === 'ar' ? 'المنتج' : 'Product'}
+                              </th>
+                              <th className="py-2 px-2 text-end font-semibold">
+                                {lang === 'ar' ? 'نقرات الشراء' : 'Store Clicks'}
+                              </th>
+                              <th className="py-2 px-2 text-end font-semibold">
+                                {lang === 'ar' ? 'فتح التفاصيل' : 'Detail Opens'}
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/80">
+                            {Object.values(analyticsData.products)
+                              .sort(
+                                (a, b) =>
+                                  b.outboundClicks - a.outboundClicks ||
+                                  b.detailOpens - a.detailOpens
+                              )
+                              .slice(0, 15)
+                              .map((entry) => (
+                                <tr key={entry.productId} className="hover:bg-[#0F1938]/60">
+                                  <td className="py-2.5 px-2 font-medium text-white">
+                                    {lang === 'ar' ? entry.nameAr || entry.nameEn : entry.nameEn}
+                                  </td>
+                                  <td className="py-2.5 px-2 text-end font-bold text-[#FACC15] tabular-nums">
+                                    {entry.outboundClicks.toLocaleString()}
+                                  </td>
+                                  <td className="py-2.5 px-2 text-end font-semibold text-[#10B981] tabular-nums">
+                                    {entry.detailOpens.toLocaleString()}
+                                  </td>
+                                </tr>
+                              ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -7556,12 +9492,15 @@ export function AdminModal({
  * ============================================================================ */
 
 type SortMode = 'featured' | 'rating' | 'price-asc' | 'price-desc';
-type LegalTopic = 'about' | 'privacy' | 'disclosure' | null;
+type LegalTopic = 'about' | 'contact' | 'disclosure' | 'privacy' | 'shipping' | null;
 
 export default function App() {
   const [lang, setLang] = useState<Language>('en');
   const [currency, setCurrency] = useState<Currency>('USD');
-  const [products, setProducts] = useState<Product[]>(SEED_PRODUCTS);
+  const [products, setProducts] = useState<Product[]>(() => {
+    const published = getPublishedSeedCatalog();
+    return published.length > 0 ? published : SEED_PRODUCTS;
+  });
   const [fulfilledRequests, setFulfilledRequests] = useState<PublicFulfilledRequest[]>(() =>
     toPublicFulfilledRequests(loadLocalRequests())
   );
@@ -7569,6 +9508,7 @@ export default function App() {
   const [loading] = useState(false);
 
   const [activeCategory, setActiveCategory] = useState<CategoryId | 'all'>('all');
+  const [showAllProducts, setShowAllProducts] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortMode>('featured');
   const [wishlistOnly, setWishlistOnly] = useState(false);
@@ -7583,9 +9523,34 @@ export default function App() {
   });
 
   const [highlightedSlug, setHighlightedSlug] = useState<string | null>(null);
+  const [copiedDirectCardKey, setCopiedDirectCardKey] = useState<string | null>(null);
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
   const [legalModal, setLegalModal] = useState<LegalTopic>(null);
-  const [adminOpen, setAdminOpen] = useState(false);
+  const [showAdminTools, setShowAdminTools] = useState<boolean>(
+    () =>
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('admin') === 'true'
+  );
+  const [adminOpen, setAdminOpen] = useState<boolean>(
+    () =>
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('admin') === 'true'
+  );
+
+  const openAdminConsole = () => {
+    setShowAdminTools(true);
+    setAdminOpen(true);
+  };
+
+  const handleCopyCardDirectLink = async (product: Product, key: string) => {
+    const ok = await copyTextToClipboard(getDirectProductUrl(product, settings.siteUrl));
+    if (ok) {
+      setCopiedDirectCardKey(key);
+      setTimeout(() => {
+        setCopiedDirectCardKey((prev) => (prev === key ? null : prev));
+      }, 2000);
+    }
+  };
 
   const t = COPY[lang];
 
@@ -7609,6 +9574,51 @@ export default function App() {
       }
 
       if (!active) return;
+
+      const publishedSeed = getPublishedSeedCatalog();
+      const activeVersion = getActivePublishedCatalogVersion();
+      if (publishedSeed.length > 0) {
+        const storedVersion = readStoredPublishedVersion();
+        const isNewPublishedVersion = Boolean(activeVersion) && storedVersion !== activeVersion;
+
+        // Fresh device or empty IndexedDB: load directly from published seedCatalog.ts / store.ts catalog
+        if (storedProducts === null || storedProducts.length === 0) {
+          if (clearedByOwner && storedProducts !== null && !isNewPublishedVersion) {
+            setProducts([]);
+            return;
+          }
+          setProducts(publishedSeed);
+          if (idbAvailable) {
+            try {
+              await saveLocalCatalog(publishedSeed);
+            } catch (e) {
+              console.warn(e);
+            }
+          }
+          if (activeVersion) {
+            writeStoredPublishedVersion(activeVersion);
+          }
+          return;
+        }
+
+        // Returning device after a newer seedCatalog.ts was published: sync published catalog while preserving local-only items
+        if (isNewPublishedVersion) {
+          const { merged } = syncCatalogWithPublishedSeed(storedProducts, publishedSeed);
+          setProducts(merged);
+          if (idbAvailable) {
+            try {
+              await saveLocalCatalog(merged);
+            } catch (e) {
+              console.warn(e);
+            }
+          }
+          writeStoredPublishedVersion(activeVersion);
+          return;
+        }
+
+        setProducts(storedProducts);
+        return;
+      }
 
       if (clearedByOwner && storedProducts !== null && storedProducts.length === 0) {
         setProducts([]);
@@ -7728,45 +9738,202 @@ export default function App() {
     tag.setAttribute('content', settings.gscVerificationCode);
   }, [settings.gscVerificationCode]);
 
-  // Handle deep-linked ?product=<slug>
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const slug = params.get('product');
-    if (slug && products.length > 0) {
-      setHighlightedSlug(slug);
-      const matched = products.find((p) => p.slug === slug || p.id === slug);
-      if (matched) {
-        setTimeout(() => {
-          const el = document.getElementById(`product-${matched.slug}`);
-          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }, 250);
+    captureIncomingUtmSource();
+  }, []);
+
+  const handledDeepLinkRef = useRef<string | null>(null);
+
+  const findProductByParam = (list: Product[], rawParam: string): Product | undefined => {
+    const trimmed = rawParam.trim();
+    if (!trimmed) return undefined;
+    const lower = trimmed.toLowerCase();
+    return (
+      list.find((p) => p.id === trimmed || p.slug === trimmed) ||
+      list.find((p) => p.id.toLowerCase() === lower || p.slug.toLowerCase() === lower)
+    );
+  };
+
+  const openProductDetail = (product: Product) => {
+    recordLocalProductOpen(product);
+    setDetailProduct(product);
+    setHighlightedSlug(product.slug);
+    if (typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('product', product.id);
+        handledDeepLinkRef.current = product.id;
+        window.history.pushState({ productId: product.id }, '', url.toString());
+      } catch {
+        // ignore URL update failures
       }
     }
-  }, [products.length]);
+  };
+
+  const closeProductDetail = () => {
+    setDetailProduct(null);
+    if (typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('product')) {
+          url.searchParams.delete('product');
+          window.history.replaceState(null, '', url.toString());
+        }
+        handledDeepLinkRef.current = null;
+      } catch {
+        // ignore URL update failures
+      }
+    }
+  };
+
+  // Handle deep-linked ?product=<id_or_slug> and automatically open its details view immediately
+  useEffect(() => {
+    if (typeof window === 'undefined' || products.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const param = params.get('product');
+    if (!param) return;
+    if (handledDeepLinkRef.current === param) return;
+
+    const matched = findProductByParam(products, param);
+    if (matched) {
+      handledDeepLinkRef.current = param;
+      recordLocalProductOpen(matched);
+      setHighlightedSlug(matched.slug);
+      setDetailProduct(matched);
+      setTimeout(() => {
+        const el = document.getElementById(`product-${matched.slug}`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 250);
+    }
+  }, [products]);
+
+  // Keep modal synchronized with browser Back/Forward navigation on ?product=...
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const param = params.get('product');
+      if (!param) {
+        handledDeepLinkRef.current = null;
+        setDetailProduct(null);
+        return;
+      }
+      const matched = findProductByParam(products, param);
+      if (matched) {
+        handledDeepLinkRef.current = param;
+        recordLocalProductOpen(matched);
+        setHighlightedSlug(matched.slug);
+        setDetailProduct(matched);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [products]);
+
+  const searchEvaluation = useMemo(
+    () => searchCatalogProducts(products, searchQuery),
+    [products, searchQuery]
+  );
+
+  const todaysPicksProducts = useMemo(() => {
+    const pool =
+      activeCategory === 'all'
+        ? products
+        : products.filter((p) => p.category === activeCategory);
+
+    // Strictly lock manual positions #1, #2, #3 in exact order with zero rotation or shuffling
+    const slot1 = pool.find((p) => p.todaysPickOrder === 1);
+    const slot2 = pool.find((p) => p.todaysPickOrder === 2);
+    const slot3 = pool.find((p) => p.todaysPickOrder === 3);
+    const orderedSlots = [slot1, slot2, slot3].filter((p): p is Product => Boolean(p));
+
+    if (orderedSlots.length === 3) {
+      return orderedSlots;
+    }
+
+    const orderedIds = new Set(orderedSlots.map((p) => p.id));
+
+    const sortByFeatured = (list: Product[]) =>
+      list
+        .map((item, idx) => ({
+          item,
+          idx,
+          score:
+            (item.isProductOfTheDay ? 4 : 0) +
+            (item.isEditorsChoice ? 2 : 0) +
+            (item.isWeeklyTrend ? 1 : 0),
+          rating: item.rating || 0,
+        }))
+        .sort((a, b) => b.score - a.score || b.rating - a.rating || a.idx - b.idx)
+        .map((entry) => entry.item);
+
+    const legacyPinned = sortByFeatured(
+      pool.filter((p) => Boolean(p.isTodaysPick) && !p.todaysPickOrder && !orderedIds.has(p.id))
+    );
+
+    const nonExcludedFallback = sortByFeatured(
+      pool.filter(
+        (p) =>
+          !p.isTodaysPick &&
+          !p.todaysPickOrder &&
+          !orderedIds.has(p.id) &&
+          !isExcludedFromDefaultTodaysPicks(p)
+      )
+    );
+
+    const selected = [...orderedSlots, ...legacyPinned, ...nonExcludedFallback];
+    if (selected.length < 3) {
+      const seen = new Set(selected.map((p) => p.id));
+      selected.push(...pool.filter((p) => !seen.has(p.id)));
+    }
+    return selected.slice(0, 3);
+  }, [products, activeCategory]);
+
+  const activeCatalogStores = useMemo(() => getActiveCatalogStores(products), [products]);
+
+  const todaysPickIds = useMemo(
+    () => new Set(todaysPicksProducts.map((p) => p.id)),
+    [todaysPicksProducts]
+  );
 
   const productOfDay = useMemo(
-    () => products.find((p) => p.isProductOfTheDay) || products[0],
-    [products]
+    () =>
+      products.find((p) => p.isProductOfTheDay && !todaysPickIds.has(p.id)) ||
+      products.find((p) => !todaysPickIds.has(p.id)) ||
+      products[0],
+    [products, todaysPickIds]
   );
 
   const weeklyTrends = useMemo(
-    () => products.filter((p) => p.isWeeklyTrend && p.id !== productOfDay?.id),
-    [products, productOfDay]
+    () =>
+      products.filter(
+        (p) => p.isWeeklyTrend && !todaysPickIds.has(p.id) && p.id !== productOfDay?.id
+      ),
+    [products, todaysPickIds, productOfDay]
   );
 
   const trendingTopPicks = useMemo(() => {
+    const excludedIds = new Set<string>(todaysPickIds);
+    if (productOfDay?.id) excludedIds.add(productOfDay.id);
+    for (const wt of weeklyTrends.slice(0, 4)) {
+      excludedIds.add(wt.id);
+    }
+
+    const availablePool = products.filter((p) => !excludedIds.has(p.id));
     const sortByFeaturedScore = (a: Product, b: Product) =>
       (b.isProductOfTheDay ? 2 : 0) +
       (b.isEditorsChoice ? 1 : 0) -
       ((a.isProductOfTheDay ? 2 : 0) + (a.isEditorsChoice ? 1 : 0)) ||
       b.rating - a.rating;
 
-    const trendingItems = [...products.filter((p) => p.isWeeklyTrend)].sort(sortByFeaturedScore);
-    const featuredFallback = [...products.filter((p) => !p.isWeeklyTrend)].sort(
+    const trendingItems = [...availablePool.filter((p) => p.isWeeklyTrend)].sort(
+      sortByFeaturedScore
+    );
+    const featuredFallback = [...availablePool.filter((p) => !p.isWeeklyTrend)].sort(
       sortByFeaturedScore
     );
     return [...trendingItems, ...featuredFallback].slice(0, 4);
-  }, [products]);
+  }, [products, todaysPickIds, productOfDay, weeklyTrends]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<CategoryId, number> = {
@@ -7797,20 +9964,11 @@ export default function App() {
   }, [activeCategory, categoryCounts]);
 
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = products.filter((p) => {
+    const baseList = searchQuery.trim() ? searchEvaluation.matches : products;
+    const list = baseList.filter((p) => {
       if (wishlistOnly && !wishlistIds.includes(p.id)) return false;
       if (activeCategory !== 'all' && p.category !== activeCategory) return false;
-      if (!q) return true;
-      const storeNames = (p.storeOffers || []).map((o) => o.storeName.toLowerCase()).join(' ');
-      return (
-        p.nameEn.toLowerCase().includes(q) ||
-        p.nameAr.toLowerCase().includes(q) ||
-        p.descriptionEn.toLowerCase().includes(q) ||
-        p.descriptionAr.toLowerCase().includes(q) ||
-        p.storeName.toLowerCase().includes(q) ||
-        storeNames.includes(q)
-      );
+      return true;
     });
 
     return [...list].sort((a, b) => {
@@ -7827,7 +9985,7 @@ export default function App() {
         (b.isProductOfTheDay ? 4 : 0) + (b.isWeeklyTrend ? 2 : 0) + (b.isEditorsChoice ? 1 : 0);
       return scoreB - scoreA;
     });
-  }, [products, activeCategory, searchQuery, sortBy, wishlistOnly, wishlistIds]);
+  }, [products, searchEvaluation, activeCategory, searchQuery, sortBy, wishlistOnly, wishlistIds]);
 
   const jsonLd = useMemo(() => {
     const origin =
@@ -7857,74 +10015,203 @@ export default function App() {
         onToggleWishlistOnly={() => setWishlistOnly((prev) => !prev)}
         onToggleLang={() => setLang((prev) => (prev === 'en' ? 'ar' : 'en'))}
         onChangeCurrency={setCurrency}
+        onTriggerAdmin={openAdminConsole}
         onSelectCategory={(cat) => {
           setWishlistOnly(false);
+          setShowAllProducts(false);
           setActiveCategory(cat);
         }}
       />
 
       <main className="flex-1">
-        {/* Section 1: Royal Value Proposition + Product of the Day & Trending */}
-        <HeroSpotlight
-          productOfDay={productOfDay}
-          weeklyTrends={weeklyTrends}
-          lang={lang}
-          currency={currency}
-          wishlistIds={wishlistIds}
-          onToggleWishlist={toggleWishlist}
-          onOpenProductDetail={setDetailProduct}
-        />
+        {/* Top Smart Search Bar (Immediately visible on mobile & desktop under Navbar) */}
+        <section
+          aria-label={t.searchPlaceholder}
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5"
+        >
+          <div className="relative">
+            <Search className="w-4 h-4 text-[#E5C158] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t.searchPlaceholder}
+              className="w-full h-11 sm:h-12 ps-10 pe-10 text-sm bg-[#0F1938] text-white placeholder:text-slate-400 border border-[#D4AF37]/35 rounded-xl shadow-[0_6px_20px_rgba(2,6,23,0.4)] focus:outline-none focus:ring-2 focus:ring-[#FACC15] transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute top-1/2 -translate-y-1/2 end-3 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </section>
 
-        {/* Section 1.5: Standalone 🔥 Trending & Top Picks (Outside Categories) */}
-        {trendingTopPicks.length > 0 && (
+        {/* Concise Affiliate Disclosure Banner (Right above first product card) */}
+        {products.length > 0 && (
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3">
+            <div className="bg-[#0F1938]/80 border border-[#D4AF37]/25 rounded-xl px-4 py-2.5 text-xs text-slate-200 flex items-start sm:items-center gap-2">
+              <Info className="w-4 h-4 text-[#FACC15] shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+              <p className="leading-relaxed">{t.affiliateDisclosureBanner}</p>
+            </div>
+          </div>
+        )}
+
+        {/* Instant Smart Search Results (Shown above the fold whenever user types in top search bar) */}
+        {searchQuery.trim().length > 0 && (
           <section
-            id="trending-top-picks"
-            aria-label={t.trendingTopPicksTitle}
-            className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-6"
+            id="search-results"
+            aria-label="Search results"
+            className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-2"
           >
-            <div className="bg-gradient-to-br from-[#0F1938]/95 via-[#0B1430]/95 to-[#070E22]/95 rounded-2xl border border-[#D4AF37]/35 shadow-[0_14px_40px_rgba(2,6,23,0.55)] p-5 sm:p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[#D4AF37]/20">
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-[#FACC15] flex items-center gap-2">
-                  <span>{t.trendingTopPicksTitle}</span>
+            <div className="bg-[#0F1938]/90 backdrop-blur-md rounded-2xl border border-[#D4AF37]/35 shadow-[0_12px_36px_rgba(2,6,23,0.5)] p-4 sm:p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-display text-lg sm:text-xl font-bold text-[#FACC15]">
+                  {searchEvaluation.usedFallback
+                    ? t.noExactClosestTitle
+                    : `${searchEvaluation.matches.length} ${t.resultsCount}`}
                 </h2>
-                <span className="text-xs font-semibold text-[#10B981]">
-                  {lang === 'ar'
-                    ? 'أبرز 4 منتجات رائجة ومختارة خارج الأقسام'
-                    : 'Top 4 Featured & Trending Picks'}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-xs font-semibold text-[#E5C158] hover:text-[#FACC15] underline underline-offset-4 cursor-pointer"
+                >
+                  {t.clearFilters}
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                {trendingTopPicks.map((item) => {
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {(searchEvaluation.usedFallback
+                  ? searchEvaluation.closestPicks
+                  : searchEvaluation.matches
+                ).map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    lang={lang}
+                    currency={currency}
+                    isWishlisted={wishlistIds.includes(product.id)}
+                    onToggleWishlist={toggleWishlist}
+                    onOpenDetail={openProductDetail}
+                    highlighted={highlightedSlug === product.slug}
+                    siteUrl={settings.siteUrl}
+                    showAdminTools={showAdminTools}
+                  />
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Section 0: Today's Picks (3 Featured Picks Above the Fold + Category Filter Pills) */}
+        {products.length > 0 && (
+          <section
+            id="todays-picks"
+            aria-label={t.todaysPicksTitle}
+            className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 pb-1"
+          >
+            <div className="bg-[#0F1938]/90 backdrop-blur-md rounded-2xl border border-[#D4AF37]/30 shadow-[0_12px_36px_rgba(2,6,23,0.5)] p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-[#070E22] border border-[#FACC15]/45 flex items-center justify-center shrink-0">
+                      <Sparkles className="w-4 h-4 text-[#FACC15]" />
+                    </div>
+                    <h2 className="font-display text-lg sm:text-xl font-bold text-[#FACC15]">
+                      {t.todaysPicksTitle}
+                    </h2>
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-200/95 leading-relaxed">
+                    {t.todaysPicksSubtitle}
+                  </p>
+                </div>
+
+                {/* Quick Category Filter Pills */}
+                <div
+                  role="tablist"
+                  aria-label={t.allCategories}
+                  className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeCategory === 'all' && !wishlistOnly}
+                    onClick={() => {
+                      setWishlistOnly(false);
+                      setShowAllProducts(false);
+                      setActiveCategory('all');
+                    }}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      activeCategory === 'all' && !wishlistOnly
+                        ? 'bg-[#FACC15] border-[#FACC15] text-[#070E22]'
+                        : 'bg-[#070E22] border-[#D4AF37]/30 text-slate-200 hover:border-[#FACC15]/70'
+                    }`}
+                  >
+                    {t.allFilterShort}
+                  </button>
+                  {visibleCategories.map((cat) => {
+                    const active = activeCategory === cat.id && !wishlistOnly;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          setWishlistOnly(false);
+                          setShowAllProducts(false);
+                          setActiveCategory(cat.id);
+                        }}
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          active
+                            ? 'bg-[#FACC15] border-[#FACC15] text-[#070E22]'
+                            : 'bg-[#070E22] border-[#D4AF37]/30 text-slate-200 hover:border-[#FACC15]/70'
+                        }`}
+                      >
+                        {lang === 'ar' ? cat.shortAr : cat.shortEn}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {todaysPicksProducts.map((item) => {
                   const title = lang === 'ar' ? item.nameAr : item.nameEn;
-                  const best = getBestStoreOffer(item);
+                  const sortedOffers = getSortedStoreOffers(item);
+                  const best = sortedOffers[0] || getBestStoreOffer(item);
                   const cat = CATEGORIES.find((c) => c.id === item.category);
                   const isWishlisted = wishlistIds.includes(item.id);
+                  const lastChecked = getLastPriceChecked(item);
 
                   return (
                     <article
                       key={item.id}
-                      className="group bg-[#070E22]/90 rounded-2xl border border-[#D4AF37]/30 hover:border-[#FACC15]/70 shadow-lg transition-all duration-300 hover:-translate-y-1 flex flex-col overflow-hidden"
+                      className="group bg-[#070E22]/90 rounded-xl border border-[#D4AF37]/25 hover:border-[#FACC15]/70 transition-all duration-200 hover:-translate-y-0.5 flex flex-col overflow-hidden"
                     >
-                      <div className="relative h-44 bg-[#050A18] overflow-hidden shrink-0">
+                      <div className="relative h-40 bg-[#050A18] overflow-hidden shrink-0">
                         {item.imageUrl ? (
                           <button
                             type="button"
-                            onClick={() => setDetailProduct(item)}
+                            onClick={() => openProductDetail(item)}
                             className="w-full h-full block cursor-pointer"
                             aria-label={title}
                           >
-                            <img
+                            <SmoothProductImage
                               src={item.imageUrl}
                               alt={title}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                              loading="eager"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
                           </button>
                         ) : (
                           <button
                             type="button"
-                            onClick={() => setDetailProduct(item)}
+                            onClick={() => openProductDetail(item)}
                             className="w-full h-full block cursor-pointer"
                             aria-label={title}
                           >
@@ -7941,84 +10228,102 @@ export default function App() {
                           onClick={() => toggleWishlist(item.id)}
                           aria-pressed={isWishlisted}
                           aria-label={t.wishlistFilter}
-                          className="absolute top-3 end-3 w-8 h-8 rounded-full bg-[#070E22]/85 hover:bg-[#070E22] border border-[#D4AF37]/35 flex items-center justify-center transition-colors cursor-pointer"
+                          className="absolute top-2.5 end-2.5 w-8 h-8 rounded-full bg-[#070E22]/85 hover:bg-[#070E22] border border-[#D4AF37]/35 flex items-center justify-center transition-colors cursor-pointer"
                         >
                           <Heart
-                            className={`w-4 h-4 ${
+                            className={`w-3.5 h-3.5 ${
                               isWishlisted ? 'fill-[#EF4444] text-[#EF4444]' : 'text-white'
                             }`}
                           />
                         </button>
-
-                        <span
-                          title={!item.isWeeklyTrend ? t.editorsChoiceFootnote : undefined}
-                          className={`absolute top-3 start-3 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EF4444] text-white text-[11px] font-bold shadow ${
-                            !item.isWeeklyTrend ? 'cursor-help' : ''
-                          }`}
-                        >
-                          <span>🔥 {item.isWeeklyTrend ? t.trendingTag : t.editorsChoice}</span>
-                          {!item.isWeeklyTrend && (
-                            <Info className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          )}
-                        </span>
                       </div>
 
                       <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                         <div>
-                          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-medium">
                             <span className="text-slate-300 truncate">
                               {cat ? (lang === 'ar' ? cat.shortAr : cat.shortEn) : ''}
                             </span>
-                            <span className="text-[#10B981] font-bold tabular-nums shrink-0">
-                              {item.rating.toFixed(1)} ★
-                            </span>
+                            {item.reviewCount > 0 && (
+                              <span className="text-[#10B981] font-bold tabular-nums shrink-0">
+                                {item.rating.toFixed(1)} ★ ({item.reviewCount.toLocaleString()})
+                              </span>
+                            )}
                           </div>
                           <button
                             type="button"
-                            onClick={() => setDetailProduct(item)}
-                            className="mt-1.5 text-start cursor-pointer"
+                            onClick={() => openProductDetail(item)}
+                            className="mt-1 text-start cursor-pointer w-full"
                           >
-                            <h3 className="font-display text-base font-bold text-[#E5C158] group-hover:text-[#FACC15] transition-colors line-clamp-2 leading-snug">
+                            <h3 className="font-display text-sm sm:text-base font-bold text-[#E5C158] group-hover:text-[#FACC15] transition-colors line-clamp-2 leading-snug">
                               {title}
                             </h3>
                           </button>
                         </div>
 
-                        <div className="pt-3 border-t border-[#D4AF37]/15 space-y-2.5">
-                          <div className="flex items-baseline justify-between gap-2">
-                            <div className="flex items-baseline gap-1.5">
-                              <span className="font-display text-lg font-bold text-[#FACC15] tabular-nums">
+                        <div className="pt-2.5 border-t border-[#D4AF37]/15 space-y-2.5">
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <div className="flex items-baseline gap-1.5 flex-wrap">
+                              <span className="font-display text-base sm:text-lg font-bold text-[#FACC15] tabular-nums">
                                 {formatPrice(best.priceUsd, currency)}
                               </span>
-                              <span className="text-[10px] text-slate-400">
-                                {lang === 'ar' ? 'وقت الإدراج' : 'when listed'}
+                              <span className="text-[10px] text-slate-300">
+                                {t.lastCheckedPrefix} {lastChecked}
                               </span>
                             </div>
-                            <span className="text-[11px] font-bold text-[#10B981]">
-                              {best.storeName}
+                            <span className="text-[11px] font-semibold text-[#10B981]">
+                              {sortedOffers.length === 1
+                                ? `${t.availableAtStore} ${best.storeName}`
+                                : best.storeName}
                             </span>
                           </div>
 
-                          <div className="flex items-center gap-2">
-                            <a
-                              href={best.affiliateUrl}
-                              target="_blank"
-                              rel="noopener noreferrer sponsored"
-                              className="flex-1 h-9 px-3 inline-flex items-center justify-center gap-1.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap"
-                            >
-                              <span className="truncate">
-                                {t.checkPriceCta} {best.storeName}
-                              </span>
-                              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-                            </a>
+                          <a
+                            href={best.affiliateUrl}
+                            target="_blank"
+                            rel="noopener noreferrer sponsored"
+                            onClick={() => recordLocalOutboundClick(item, best.storeName)}
+                            className="w-full h-9 px-3 inline-flex items-center justify-center gap-1.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap"
+                          >
+                            <span className="truncate">
+                              {t.checkPriceCta} {best.storeName}
+                            </span>
+                            <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                          </a>
+
+                          <div className="flex items-center justify-center">
                             <button
                               type="button"
-                              onClick={() => setDetailProduct(item)}
-                              className="h-9 px-3 border border-[#D4AF37]/35 bg-[#0F1938] hover:border-[#FACC15] text-[#FACC15] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                              onClick={() => openProductDetail(item)}
+                              className="text-xs font-semibold text-[#E5C158] hover:text-[#FACC15] hover:underline underline-offset-4 cursor-pointer"
                             >
-                              {lang === 'ar' ? 'المراجعة' : 'Review'}
+                              {t.viewDetails}
                             </button>
                           </div>
+
+                          {showAdminTools && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyCardDirectLink(item, `tn-${item.id}`)}
+                              className={`w-full h-8 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                                copiedDirectCardKey === `tn-${item.id}`
+                                  ? 'bg-[#10B981]/15 border-[#10B981]/60 text-[#10B981]'
+                                  : 'bg-[#0F1938]/80 hover:bg-[#0F1938] border-[#D4AF37]/30 hover:border-[#FACC15]/70 text-[#E5C158]'
+                              }`}
+                            >
+                              {copiedDirectCardKey === `tn-${item.id}` ? (
+                                <>
+                                  <Check className="w-3 h-3 shrink-0" />
+                                  <span>{t.directLinkCopied}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Link2 className="w-3 h-3 shrink-0" />
+                                  <span>{t.copyDirectLink}</span>
+                                </>
+                              )}
+                            </button>
+                          )}
                         </div>
                       </div>
                     </article>
@@ -8029,35 +10334,17 @@ export default function App() {
           </section>
         )}
 
-        {/* Section 2: Interactive Category Filter Cards + Instant Search + Comparison Grid */}
+        {/* Section 1: Interactive Category Filter Cards + Sort + Catalog Grid (Right below Today's Picks) */}
         <section
           id="catalog-section"
           className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8"
         >
-          {/* Filter & Search Bar */}
+          {/* Category Filter Header + Sort Bar */}
           <div className="bg-[#0F1938]/90 backdrop-blur-md rounded-2xl border border-[#D4AF37]/25 shadow-[0_10px_30px_rgba(2,6,23,0.45)] p-4 sm:p-5 mb-8 space-y-4">
-            <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
-              {/* Search */}
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-[#E5C158] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={t.searchPlaceholder}
-                  className="w-full h-11 ps-10 pe-9 text-sm bg-[#070E22] text-white placeholder:text-slate-400 border border-[#D4AF37]/30 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FACC15] transition-colors"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label="Clear search"
-                    className="absolute top-1/2 -translate-y-1/2 end-3 text-slate-400 hover:text-white cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#FACC15]">
+                {t.allCategories}
+              </h2>
 
               {/* Sort Control */}
               <div className="flex items-center gap-2 shrink-0">
@@ -8066,7 +10353,7 @@ export default function App() {
                   aria-label="Sort products"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as SortMode)}
-                  className="h-11 px-3.5 text-sm font-medium bg-[#070E22] border border-[#D4AF37]/30 rounded-xl text-[#FACC15] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
+                  className="h-10 px-3.5 text-sm font-medium bg-[#070E22] border border-[#D4AF37]/30 rounded-xl text-[#FACC15] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#FACC15]"
                 >
                   <option value="featured">{t.sortFeatured}</option>
                   <option value="rating">{t.sortRating}</option>
@@ -8076,24 +10363,25 @@ export default function App() {
               </div>
             </div>
 
-            {/* Interactive Category Filter Cards (All, Smart Home, Kitchen, Travel, Smartphones, Gardening, Pets + Wishlist) */}
+            {/* Interactive Category Filter Cards (Show All Products, Smart Home, Kitchen, Travel, Smartphones, Pets + Wishlist) */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => {
                   setWishlistOnly(false);
                   setActiveCategory('all');
+                  setShowAllProducts(true);
                 }}
                 className={`p-2.5 sm:p-3 rounded-xl border text-start transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                  activeCategory === 'all' && !wishlistOnly
+                  activeCategory === 'all' && showAllProducts && !wishlistOnly
                     ? 'bg-[#FACC15] border-[#FACC15] text-[#070E22] shadow-md shadow-amber-500/15'
                     : 'bg-[#070E22] border-[#D4AF37]/25 text-slate-100 hover:border-[#FACC15]/70'
                 }`}
               >
-                <span className="text-xs sm:text-sm font-bold truncate">{t.allFilterShort}</span>
+                <span className="text-xs sm:text-sm font-bold truncate">{t.showAllProducts}</span>
                 <span
                   className={`px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums shrink-0 ${
-                    activeCategory === 'all' && !wishlistOnly
+                    activeCategory === 'all' && showAllProducts && !wishlistOnly
                       ? 'bg-[#070E22] text-[#FACC15]'
                       : 'bg-[#0F1938] text-[#E5C158]'
                   }`}
@@ -8111,6 +10399,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setWishlistOnly(false);
+                      setShowAllProducts(false);
                       setActiveCategory(cat.id);
                     }}
                     className={`p-2.5 sm:p-3 rounded-xl border text-start transition-all cursor-pointer flex items-center justify-between gap-2 ${
@@ -8165,100 +10454,340 @@ export default function App() {
             </div>
           </div>
 
-          {/* Results Count Header */}
-          <div className="flex items-center justify-between mb-5">
-            <h2 className="font-display text-xl sm:text-2xl font-bold text-[#E5C158]">
-              {wishlistOnly
-                ? `${t.wishlistFilter}`
-                : activeCategory === 'all'
-                  ? t.allCategories
-                  : lang === 'ar'
-                    ? CATEGORIES.find((c) => c.id === activeCategory)?.labelAr
-                    : CATEGORIES.find((c) => c.id === activeCategory)?.labelEn}
-            </h2>
-            <span className="text-xs sm:text-sm text-slate-300 font-medium tabular-nums">
-              {filteredProducts.length} {t.resultsCount}
-            </span>
-          </div>
+          {(() => {
+            const shouldShowCatalogGrid =
+              activeCategory !== 'all' || wishlistOnly || showAllProducts;
 
-          {/* Product Grid */}
-          {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
-              {[0, 1, 2].map((i) => (
-                <div
-                  key={i}
-                  className="bg-[#0F1938]/80 rounded-2xl border border-[#D4AF37]/20 h-96 animate-pulse"
-                />
-              ))}
-            </div>
-          ) : products.length === 0 ? (
-            <div className="bg-[#0F1938]/90 rounded-2xl border border-[#D4AF37]/25 p-12 text-center">
-              <h3 className="font-display text-lg font-bold text-[#E5C158]">
-                {lang === 'ar'
-                  ? 'المتجر جاهز لإضافة منتجاتك الحقيقية'
-                  : 'Your store catalog is ready for your products'}
-              </h3>
-              <p className="mt-2 text-sm text-white/90">
-                {lang === 'ar'
-                  ? 'تم مسح المنتجات التجريبية. افتح لوحة تحكم المالك لإضافة أول منتج مع مقارنة أسعاره العالمية.'
-                  : 'All demo products have been cleared. Open the Owner Console to publish your first real pick with multi-store pricing.'}
-              </p>
-              <button
-                type="button"
-                onClick={() => setAdminOpen(true)}
-                className="mt-5 h-10 px-5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg cursor-pointer transition-colors"
-              >
-                {lang === 'ar' ? 'فتح لوحة التحكم لإضافة منتج' : 'Open Owner Console'}
-              </button>
-            </div>
-          ) : filteredProducts.length === 0 ? (
-            <div className="bg-[#0F1938]/90 rounded-2xl border border-[#D4AF37]/25 p-12 text-center">
-              <h3 className="font-display text-lg font-bold text-[#E5C158]">
-                {t.noResultsTitle}
-              </h3>
-              <p className="mt-2 text-sm text-white/90">{t.noResultsDesc}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setWishlistOnly(false);
-                  setActiveCategory('all');
-                  setSearchQuery('');
-                }}
-                className="mt-5 h-10 px-5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg cursor-pointer"
-              >
-                {t.clearFilters}
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
-              {filteredProducts.map((product) => (
-                <ProductCard
-                  key={product.id}
-                  product={product}
-                  lang={lang}
-                  currency={currency}
-                  isWishlisted={wishlistIds.includes(product.id)}
-                  onToggleWishlist={toggleWishlist}
-                  onOpenDetail={setDetailProduct}
-                  highlighted={highlightedSlug === product.slug}
-                />
-              ))}
-            </div>
-          )}
+            if (!shouldShowCatalogGrid && !loading && products.length > 0) {
+              return (
+                <div className="bg-[#0F1938]/85 rounded-2xl border border-[#D4AF37]/25 p-8 sm:p-10 text-center space-y-4">
+                  <p className="text-sm sm:text-base text-slate-200 max-w-2xl mx-auto leading-relaxed">
+                    {t.selectCategoryPrompt}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWishlistOnly(false);
+                      setActiveCategory('all');
+                      setShowAllProducts(true);
+                    }}
+                    className="h-11 px-6 inline-flex items-center justify-center gap-2 bg-[#FACC15] hover:bg-[#E5C158] text-[#070E22] text-sm font-bold rounded-xl transition-colors cursor-pointer shadow-md"
+                  >
+                    <span>
+                      {t.showAllProducts} ({products.length})
+                    </span>
+                  </button>
+                </div>
+              );
+            }
+
+            const usingFallbackPicks =
+              searchQuery.trim().length > 0 &&
+              !wishlistOnly &&
+              filteredProducts.length === 0 &&
+              searchEvaluation.usedFallback;
+
+            const displayedCatalogProducts = usingFallbackPicks
+              ? activeCategory === 'all'
+                ? searchEvaluation.closestPicks
+                : products.filter((p) => p.category === activeCategory).slice(0, 3)
+              : filteredProducts;
+
+            return (
+              <>
+                {/* Results Count Header */}
+                <div className="flex items-center justify-between mb-5">
+                  <h2 className="font-display text-xl sm:text-2xl font-bold text-[#E5C158]">
+                    {usingFallbackPicks
+                      ? t.noExactClosestTitle
+                      : wishlistOnly
+                        ? `${t.wishlistFilter}`
+                        : activeCategory === 'all'
+                          ? t.allCategories
+                          : lang === 'ar'
+                            ? CATEGORIES.find((c) => c.id === activeCategory)?.labelAr
+                            : CATEGORIES.find((c) => c.id === activeCategory)?.labelEn}
+                  </h2>
+                  <span className="text-xs sm:text-sm text-slate-300 font-medium tabular-nums">
+                    {displayedCatalogProducts.length} {t.resultsCount}
+                  </span>
+                </div>
+
+                {/* Product Grid */}
+                {loading ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
+                    {[0, 1, 2].map((i) => (
+                      <div
+                        key={i}
+                        className="bg-[#0F1938]/80 rounded-2xl border border-[#D4AF37]/20 h-96 animate-pulse"
+                      />
+                    ))}
+                  </div>
+                ) : products.length === 0 ? (
+                  <div className="bg-[#0F1938]/90 rounded-2xl border border-[#D4AF37]/25 p-12 text-center">
+                    <h3 className="font-display text-lg font-bold text-[#E5C158]">
+                      {lang === 'ar'
+                        ? 'المتجر جاهز لإضافة منتجاتك الحقيقية'
+                        : 'Your store catalog is ready for your products'}
+                    </h3>
+                    <p className="mt-2 text-sm text-white/90">
+                      {lang === 'ar'
+                        ? 'تم مسح المنتجات التجريبية. يمكن لمالك المتجر إضافة منتجات جديدة.'
+                        : 'All demo products have been cleared. The store owner can add new picks anytime.'}
+                    </p>
+                    {showAdminTools && (
+                      <button
+                        type="button"
+                        onClick={openAdminConsole}
+                        className="mt-5 h-10 px-5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg cursor-pointer transition-colors"
+                      >
+                        {lang === 'ar' ? 'فتح لوحة التحكم لإضافة منتج' : 'Open Owner Console'}
+                      </button>
+                    )}
+                  </div>
+                ) : displayedCatalogProducts.length === 0 ? (
+                  <div className="bg-[#0F1938]/90 rounded-2xl border border-[#D4AF37]/25 p-12 text-center">
+                    <h3 className="font-display text-lg font-bold text-[#E5C158]">
+                      {t.noResultsTitle}
+                    </h3>
+                    <p className="mt-2 text-sm text-white/90">{t.noResultsDesc}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWishlistOnly(false);
+                        setActiveCategory('all');
+                        setShowAllProducts(false);
+                        setSearchQuery('');
+                      }}
+                      className="mt-5 h-10 px-5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg cursor-pointer"
+                    >
+                      {t.clearFilters}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
+                    {displayedCatalogProducts.map((product) => (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        lang={lang}
+                        currency={currency}
+                        isWishlisted={wishlistIds.includes(product.id)}
+                        onToggleWishlist={toggleWishlist}
+                        onOpenDetail={openProductDetail}
+                        highlighted={highlightedSlug === product.slug}
+                        siteUrl={settings.siteUrl}
+                        showAdminTools={showAdminTools}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </section>
 
-        {/* Section 3: Deal Concierge & Free Visitor Registration */}
-        <DealConciergeSection
+        {/* Section 2: Royal Value Proposition + Product of the Day & Trending */}
+        <HeroSpotlight
+          productOfDay={productOfDay}
+          weeklyTrends={weeklyTrends}
           lang={lang}
           currency={currency}
-          fulfilledRequests={fulfilledRequests}
+          wishlistIds={wishlistIds}
+          onToggleWishlist={toggleWishlist}
+          onOpenProductDetail={openProductDetail}
+          siteUrl={settings.siteUrl}
+          showAdminTools={showAdminTools}
         />
 
-        {/* Section 4: VIP Smart Finds Newsletter Signup */}
-        <NewsletterSection lang={lang} />
+        {/* Section 2.5: Standalone 🔥 Trending & Top Picks */}
+        {trendingTopPicks.length > 0 && (
+          <section
+            id="trending-top-picks"
+            aria-label={t.trendingTopPicksTitle}
+            className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-6"
+          >
+            <div className="bg-gradient-to-br from-[#0F1938]/95 via-[#0B1430]/95 to-[#070E22]/95 rounded-2xl border border-[#D4AF37]/35 shadow-[0_14px_40px_rgba(2,6,23,0.55)] p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[#D4AF37]/20">
+                <h2 className="font-display text-xl sm:text-2xl font-bold text-[#FACC15] flex items-center gap-2">
+                  <span>{t.trendingTopPicksTitle}</span>
+                </h2>
+                <span className="text-xs font-semibold text-[#10B981]">
+                  {lang === 'ar'
+                    ? 'أبرز 4 منتجات رائجة ومختارة خارج الأقسام'
+                    : 'Top 4 Featured & Trending Picks'}
+                </span>
+              </div>
 
-        {/* Section 5: Editorial Trust Banner */}
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                {trendingTopPicks.map((item) => {
+                  const title = lang === 'ar' ? item.nameAr : item.nameEn;
+                  const sortedOffers = getSortedStoreOffers(item);
+                  const best = sortedOffers[0] || getBestStoreOffer(item);
+                  const cat = CATEGORIES.find((c) => c.id === item.category);
+                  const isWishlisted = wishlistIds.includes(item.id);
+                  const lastChecked = getLastPriceChecked(item);
+
+                  return (
+                    <article
+                      key={item.id}
+                      className="group bg-[#070E22]/90 rounded-2xl border border-[#D4AF37]/30 hover:border-[#FACC15]/70 shadow-lg transition-all duration-300 hover:-translate-y-1 flex flex-col overflow-hidden"
+                    >
+                      <div className="relative h-44 bg-[#050A18] overflow-hidden shrink-0">
+                        {item.imageUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => openProductDetail(item)}
+                            className="w-full h-full block cursor-pointer"
+                            aria-label={title}
+                          >
+                            <SmoothProductImage
+                              src={item.imageUrl}
+                              alt={title}
+                              loading="lazy"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                            />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openProductDetail(item)}
+                            className="w-full h-full block cursor-pointer"
+                            aria-label={title}
+                          >
+                            <ProductIllustration
+                              illustrationKey={item.illustrationKey}
+                              category={item.category}
+                              title={title}
+                            />
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => toggleWishlist(item.id)}
+                          aria-pressed={isWishlisted}
+                          aria-label={t.wishlistFilter}
+                          className="absolute top-3 end-3 w-8 h-8 rounded-full bg-[#070E22]/85 hover:bg-[#070E22] border border-[#D4AF37]/35 flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <Heart
+                            className={`w-4 h-4 ${
+                              isWishlisted ? 'fill-[#EF4444] text-[#EF4444]' : 'text-white'
+                            }`}
+                          />
+                        </button>
+
+                        <span
+                          title={!item.isWeeklyTrend ? t.editorsChoiceFootnote : undefined}
+                          className={`absolute top-3 start-3 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EF4444] text-white text-[11px] font-bold shadow ${
+                            !item.isWeeklyTrend ? 'cursor-help' : ''
+                          }`}
+                        >
+                          <span>🔥 {item.isWeeklyTrend ? t.trendingTag : t.editorsChoice}</span>
+                          {!item.isWeeklyTrend && (
+                            <Info className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                        <div>
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+                            <span className="text-slate-300 truncate">
+                              {cat ? (lang === 'ar' ? cat.shortAr : cat.shortEn) : ''}
+                            </span>
+                            {item.reviewCount > 0 && (
+                              <span className="text-[#10B981] font-bold tabular-nums shrink-0">
+                                {item.rating.toFixed(1)} ★ ({item.reviewCount.toLocaleString()})
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openProductDetail(item)}
+                            className="mt-1.5 text-start cursor-pointer"
+                          >
+                            <h3 className="font-display text-base font-bold text-[#E5C158] group-hover:text-[#FACC15] transition-colors line-clamp-2 leading-snug">
+                              {title}
+                            </h3>
+                          </button>
+                        </div>
+
+                        <div className="pt-3 border-t border-[#D4AF37]/15 space-y-2.5">
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <div className="flex items-baseline gap-1.5 flex-wrap">
+                              <span className="font-display text-lg font-bold text-[#FACC15] tabular-nums">
+                                {formatPrice(best.priceUsd, currency)}
+                              </span>
+                              <span className="text-[10px] text-slate-300">
+                                {t.lastCheckedPrefix} {lastChecked}
+                              </span>
+                            </div>
+                            <span className="text-[11px] font-bold text-[#10B981]">
+                              {sortedOffers.length === 1
+                                ? `${t.availableAtStore} ${best.storeName}`
+                                : best.storeName}
+                            </span>
+                          </div>
+
+                          <a
+                            href={best.affiliateUrl}
+                            target="_blank"
+                            rel="noopener noreferrer sponsored"
+                            onClick={() => recordLocalOutboundClick(item, best.storeName)}
+                            className="w-full h-9 px-3 inline-flex items-center justify-center gap-1.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap"
+                          >
+                            <span className="truncate">
+                              {t.checkPriceCta} {best.storeName}
+                            </span>
+                            <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                          </a>
+
+                          <div className="flex items-center justify-center">
+                            <button
+                              type="button"
+                              onClick={() => openProductDetail(item)}
+                              className="text-xs font-semibold text-[#E5C158] hover:text-[#FACC15] hover:underline underline-offset-4 cursor-pointer"
+                            >
+                              {t.viewDetails}
+                            </button>
+                          </div>
+
+                          {showAdminTools && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyCardDirectLink(item, `tp-${item.id}`)}
+                              className={`w-full h-8 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                                copiedDirectCardKey === `tp-${item.id}`
+                                  ? 'bg-[#10B981]/15 border-[#10B981]/60 text-[#10B981]'
+                                  : 'bg-[#0F1938]/80 hover:bg-[#0F1938] border-[#D4AF37]/30 hover:border-[#FACC15]/70 text-[#E5C158]'
+                              }`}
+                            >
+                              {copiedDirectCardKey === `tp-${item.id}` ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{t.directLinkCopied}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{t.copyDirectLink}</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Section 3: Editorial Trust Banner */}
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8">
           <div className="bg-[#0F1938]/90 rounded-2xl border border-[#D4AF37]/25 p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             <div className="max-w-2xl">
               <div
@@ -8277,19 +10806,33 @@ export default function App() {
                 * {t.editorsChoiceFootnote}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-[#FACC15] shrink-0">
-              <span>Amazon</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>eBay</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>AliExpress</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>Temu</span>
-              <span className="text-slate-500" aria-hidden="true">·</span>
-              <span>Walmart</span>
-            </div>
+            {activeCatalogStores.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-[#FACC15] shrink-0">
+                {activeCatalogStores.map((storeName, idx) => (
+                  <Fragment key={storeName}>
+                    {idx > 0 && (
+                      <span className="text-slate-500" aria-hidden="true">
+                        ·
+                      </span>
+                    )}
+                    <span>{storeName}</span>
+                  </Fragment>
+                ))}
+              </div>
+            )}
           </div>
         </section>
+
+        {/* Section 4: Request Any Product (Bottom of Homepage right above Newsletter & Footer) */}
+        <DealConciergeSection
+          lang={lang}
+          currency={currency}
+          fulfilledRequests={fulfilledRequests}
+          activeStores={activeCatalogStores}
+        />
+
+        {/* Section 5: VIP Smart Finds Newsletter Signup (Bottom of Homepage right above Footer) */}
+        <NewsletterSection lang={lang} />
       </main>
 
       {/* Section 4: Footer with Legal Pages, Bilingual Disclosure & Secret Admin Icon */}
@@ -8310,13 +10853,33 @@ export default function App() {
           <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400">
             <p>{t.copyright}</p>
 
-            <div className="flex flex-wrap items-center gap-4">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
               <button
                 type="button"
                 onClick={() => setLegalModal('about')}
                 className="hover:text-[#FACC15] transition-colors cursor-pointer"
               >
                 {t.aboutUs}
+              </button>
+              <span aria-hidden="true" className="text-slate-600">
+                |
+              </span>
+              <button
+                type="button"
+                onClick={() => setLegalModal('contact')}
+                className="hover:text-[#FACC15] transition-colors cursor-pointer"
+              >
+                {t.contactUs}
+              </button>
+              <span aria-hidden="true" className="text-slate-600">
+                |
+              </span>
+              <button
+                type="button"
+                onClick={() => setLegalModal('disclosure')}
+                className="hover:text-[#FACC15] transition-colors cursor-pointer"
+              >
+                {t.disclosureTitle}
               </button>
               <span aria-hidden="true" className="text-slate-600">
                 |
@@ -8333,10 +10896,10 @@ export default function App() {
               </span>
               <button
                 type="button"
-                onClick={() => setLegalModal('disclosure')}
+                onClick={() => setLegalModal('shipping')}
                 className="hover:text-[#FACC15] transition-colors cursor-pointer"
               >
-                {t.disclosureTitle}
+                {t.shippingPolicy}
               </button>
               <span aria-hidden="true" className="text-slate-600">
                 |
@@ -8350,32 +10913,35 @@ export default function App() {
                 Sitemap
               </a>
 
-              {/* Secret Owner Admin Panel Trigger */}
-              <button
-                type="button"
-                onClick={() => setAdminOpen(true)}
-                aria-label={t.adminTitle}
-                title={t.adminTitle}
-                className="p-1.5 text-slate-600 hover:text-[#FACC15] rounded-md transition-colors cursor-pointer"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-              </button>
+              {showAdminTools && (
+                <button
+                  type="button"
+                  onClick={openAdminConsole}
+                  aria-label={t.adminTitle}
+                  title={t.adminTitle}
+                  className="p-1.5 text-slate-400 hover:text-[#FACC15] rounded-md transition-colors cursor-pointer"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
         </div>
       </footer>
 
-      {/* Product Detail & 6-Store Comparison Review Modal */}
+      {/* Product Detail & Merchant Offers Review Modal */}
       <ProductDetailModal
         product={detailProduct}
-        onClose={() => setDetailProduct(null)}
+        onClose={closeProductDetail}
         lang={lang}
         currency={currency}
         isWishlisted={detailProduct ? wishlistIds.includes(detailProduct.id) : false}
         onToggleWishlist={toggleWishlist}
+        siteUrl={settings.siteUrl}
+        showAdminTools={showAdminTools}
       />
 
-      {/* Footer Legal Pages Modal (About Us / Privacy Policy / Affiliate Disclosure) */}
+      {/* Footer Policy & Info Modal */}
       {legalModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#020617]/80 backdrop-blur-sm p-4"
@@ -8390,9 +10956,13 @@ export default function App() {
               <h3 className="font-display text-lg font-bold text-[#FACC15]">
                 {legalModal === 'about'
                   ? t.aboutUs
-                  : legalModal === 'privacy'
-                    ? t.privacyPolicy
-                    : t.disclosureTitle}
+                  : legalModal === 'contact'
+                    ? t.contactUs
+                    : legalModal === 'disclosure'
+                      ? t.disclosureTitle
+                      : legalModal === 'privacy'
+                        ? t.privacyPolicy
+                        : t.shippingPolicy}
               </h3>
               <button
                 type="button"
@@ -8403,12 +10973,16 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-sm text-white/95 leading-relaxed">
+            <p className="text-sm text-white/95 leading-relaxed whitespace-pre-line">
               {legalModal === 'about'
                 ? t.aboutBody
-                : legalModal === 'privacy'
-                  ? t.privacyBody
-                  : t.disclosureBody}
+                : legalModal === 'contact'
+                  ? t.contactBody
+                  : legalModal === 'disclosure'
+                    ? t.disclosureBody
+                    : legalModal === 'privacy'
+                      ? t.privacyBody
+                      : t.shippingPolicyBody}
             </p>
             <div className="pt-2 text-end">
               <button
