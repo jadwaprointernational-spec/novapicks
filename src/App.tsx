@@ -3,11 +3,11 @@ import { GoogleGenAI } from '@google/genai';
 import {
   PUBLISHED_CATALOG_VERSION as SEED_CATALOG_VERSION,
   SEED_PRODUCTS as PUBLISHED_SEED_CATALOG_ITEMS,
-} from './data/seedCatalog';
+} from './utils/seedCatalog';
 import {
   PUBLISHED_CATALOG_VERSION,
   PUBLISHED_SEED_PRODUCTS,
-} from './types/store';
+} from './utils/store';
 import {
   ArrowUpRight,
   BarChart3,
