@@ -1,4 +1,7 @@
-import type { Product, SiteSettings } from '../types/store.ts';
+import { PUBLISHED_SEED_PRODUCTS as STORE_PUBLISHED_SEED_PRODUCTS, type Product, type SiteSettings } from '../types/store.ts';
+
+// Set automatically when you click "Export Published Catalog (seedCatalog.ts)" in the Owner Store Console.
+export const PUBLISHED_CATALOG_VERSION = '';
 
 export const DEFAULT_SETTINGS: SiteSettings = {
   gscVerificationCode: '',
@@ -6,7 +9,7 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   dealEndsAt: new Date(Date.now() + 18 * 60 * 60 * 1000).toISOString(),
 };
 
-export const SEED_PRODUCTS: Product[] = [
+const FALLBACK_SEED_PRODUCTS: Product[] = [
   {
     id: 'np-hub-01',
     slug: 'aether-ambient-home-hub',
@@ -542,3 +545,9 @@ export const SEED_PRODUCTS: Product[] = [
     updatedAt: '2026-12-01T10:00:00.000Z',
   },
 ];
+
+export const SEED_PRODUCTS: Product[] =
+  STORE_PUBLISHED_SEED_PRODUCTS.length > 0 ? STORE_PUBLISHED_SEED_PRODUCTS : FALLBACK_SEED_PRODUCTS;
+
+export const PUBLISHED_SEED_PRODUCTS: Product[] = SEED_PRODUCTS;
+
