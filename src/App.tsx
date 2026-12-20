@@ -3,11 +3,11 @@ import { GoogleGenAI } from '@google/genai';
 import {
   PUBLISHED_CATALOG_VERSION as SEED_CATALOG_VERSION,
   SEED_PRODUCTS as PUBLISHED_SEED_CATALOG_ITEMS,
-} from './utils/seedCatalog';
+} from './data/seedCatalog';
 import {
   PUBLISHED_CATALOG_VERSION,
   PUBLISHED_SEED_PRODUCTS,
-} from './utils/store';
+} from './types/store';
 import {
   ArrowUpRight,
   BarChart3,
@@ -107,6 +107,7 @@ export interface Product {
   highlightsAr: string[];
   priceUsd: number;
   originalPriceUsd?: number;
+  hideFixedPrice?: boolean;
   rating: number;
   reviewCount: number;
   code?: string;
@@ -292,6 +293,7 @@ export const COPY: Record<
     priceWhenListed: string;
     lastCheckedPrefix: string;
     availableAtStore: string;
+    livePriceDealsLabel: string;
     affiliateDisclosureBanner: string;
     shippingReturnsNotice: string;
     checkPriceCta: string;
@@ -448,18 +450,19 @@ export const COPY: Record<
     priceWhenListed: 'Last checked:',
     lastCheckedPrefix: 'Last checked:',
     availableAtStore: 'Available at',
+    livePriceDealsLabel: 'Live price & deals on',
     affiliateDisclosureBanner:
       'Affiliate disclosure: NovaPicks may earn a commission if you buy through links on this page, at no extra cost to you.',
     shippingReturnsNotice:
       'Shipping and returns are handled by the store. Check the delivery estimate and return policy on the store page before ordering.',
-    checkPriceCta: 'Check price on',
-    viewDealCta: 'Check price on',
+    checkPriceCta: 'Check Price on',
+    viewDealCta: 'Check Price on',
     comparePrices: 'Merchant Offers',
     priceDisclaimer:
       'Check the current price and shipping on the store page before ordering.',
     fullReview: 'Full Review & All Stores',
-    buyBestNow: 'Check price on',
-    buyAtStore: 'Check price on',
+    buyBestNow: 'Check Price on',
+    buyAtStore: 'Check Price on',
     pinShare: 'Pin / Share',
     copied: 'Link Copied',
     sharePinterest: 'Pin on Pinterest',
@@ -621,6 +624,7 @@ export const COPY: Record<
     priceWhenListed: 'آخر فحص:',
     lastCheckedPrefix: 'آخر فحص:',
     availableAtStore: 'متوفر في',
+    livePriceDealsLabel: 'السعر المباشر والعروض على',
     affiliateDisclosureBanner:
       'إفصاح الشراكة: قد تحصل نوفا بيكس على عمولة إذا قمت بالشراء عبر الروابط في هذه الصفحة، دون أي تكلفة إضافية عليك.',
     shippingReturnsNotice:
@@ -1317,6 +1321,26 @@ export function formatPrice(priceUsd: number, currency: Currency): string {
   })}`;
 }
 
+export function shouldShowLivePrice(
+  product: { hideFixedPrice?: boolean; priceUsd?: number },
+  offer?: { priceUsd?: number }
+): boolean {
+  if (product.hideFixedPrice) return true;
+  const numericPrice = offer !== undefined ? offer.priceUsd : product.priceUsd;
+  return !Number.isFinite(numericPrice) || (numericPrice ?? 0) <= 0;
+}
+
+function sortOffersPreferringPriced(offers: StoreOffer[]): StoreOffer[] {
+  return [...offers].sort((a, b) => {
+    const aHasPrice = Number.isFinite(a.priceUsd) && a.priceUsd > 0;
+    const bHasPrice = Number.isFinite(b.priceUsd) && b.priceUsd > 0;
+    if (aHasPrice && bHasPrice) return a.priceUsd - b.priceUsd;
+    if (aHasPrice && !bHasPrice) return -1;
+    if (!aHasPrice && bHasPrice) return 1;
+    return 0;
+  });
+}
+
 export function getSortedStoreOffers(product: Product): StoreOffer[] {
   const offers =
     Array.isArray(product.storeOffers) && product.storeOffers.length > 0
@@ -1328,7 +1352,7 @@ export function getSortedStoreOffers(product: Product): StoreOffer[] {
             affiliateUrl: product.affiliateUrl,
           },
         ];
-  return [...offers].sort((a, b) => a.priceUsd - b.priceUsd);
+  return sortOffersPreferringPriced(offers);
 }
 
 export function getBestStoreOffer(product: Product): StoreOffer {
@@ -1694,13 +1718,20 @@ export function buildJsonLdSchema(products: Product[], lang: Language, baseUrl: 
               '@type': 'Brand',
               name: best.storeName,
             },
-            offers: {
+          };
+          const pricedOffers = shouldShowLivePrice(product)
+            ? []
+            : offers.filter((o) => Number.isFinite(o.priceUsd) && o.priceUsd > 0);
+          if (pricedOffers.length > 0) {
+            const pricedBest = pricedOffers[0];
+            const pricedHigh = pricedOffers[pricedOffers.length - 1];
+            itemPayload.offers = {
               '@type': 'AggregateOffer',
               priceCurrency: 'USD',
-              lowPrice: best.priceUsd.toFixed(2),
-              highPrice: highest.priceUsd.toFixed(2),
-              offerCount: offers.length,
-              offers: offers.map((o) => ({
+              lowPrice: pricedBest.priceUsd.toFixed(2),
+              highPrice: pricedHigh.priceUsd.toFixed(2),
+              offerCount: pricedOffers.length,
+              offers: pricedOffers.map((o) => ({
                 '@type': 'Offer',
                 seller: { '@type': 'Organization', name: o.storeName },
                 priceCurrency: 'USD',
@@ -1708,8 +1739,8 @@ export function buildJsonLdSchema(products: Product[], lang: Language, baseUrl: 
                 availability: 'https://schema.org/InStock',
                 url: o.affiliateUrl,
               })),
-            },
-          };
+            };
+          }
           if (product.reviewCount > 0) {
             itemPayload.aggregateRating = {
               '@type': 'AggregateRating',
@@ -2159,14 +2190,17 @@ export function parseStoreOffers(rawOffers: unknown): StoreOffer[] {
     const storeName = candidate.storeName as StoreName;
     if (!VALID_STORES.has(storeName) || seen.has(storeName)) continue;
 
-    const price = Number(candidate.priceUsd);
+    const rawPrice = candidate.priceUsd;
+    const price =
+      rawPrice === '' || rawPrice === null || rawPrice === undefined ? 0 : Number(rawPrice);
     const url = sanitizeSafeUrl(candidate.affiliateUrl, false);
-    if (!Number.isFinite(price) || price <= 0 || !url) continue;
+    if (!url) continue;
+    const safePrice = Number.isFinite(price) && price > 0 ? Number(price.toFixed(2)) : 0;
 
     seen.add(storeName);
     offers.push({
       storeName,
-      priceUsd: Number(price.toFixed(2)),
+      priceUsd: safePrice,
       affiliateUrl: url,
     });
   }
@@ -2247,11 +2281,13 @@ function normalizeProduct(p: Partial<Product>): Product {
             GLOBAL_STORES.find((s) => s.toLowerCase() === rawStore.toLowerCase()) ||
             (VALID_STORES.has(rawStore as StoreName) ? (rawStore as StoreName) : null);
           if (!matchedStore) return null;
-          const price = Number(o.priceUsd);
+          const rawPrice = o.priceUsd;
+          const price =
+            rawPrice === '' || rawPrice === null || rawPrice === undefined ? 0 : Number(rawPrice);
           const url = sanitizeSafeUrl(o.affiliateUrl, false) || 'https://www.amazon.com';
           return {
             storeName: matchedStore,
-            priceUsd: Number.isFinite(price) && price > 0 ? Number(price.toFixed(2)) : 49,
+            priceUsd: Number.isFinite(price) && price > 0 ? Number(price.toFixed(2)) : 0,
             affiliateUrl: url,
           };
         })
@@ -2260,10 +2296,11 @@ function normalizeProduct(p: Partial<Product>): Product {
 
   const fallbackStore: StoreName =
     p.storeName && VALID_STORES.has(p.storeName) ? p.storeName : 'Amazon';
+  const rawFallbackPrice = p.priceUsd;
+  const parsedFallback =
+    rawFallbackPrice === undefined || rawFallbackPrice === null ? 0 : Number(rawFallbackPrice);
   const fallbackPrice =
-    Number.isFinite(Number(p.priceUsd)) && Number(p.priceUsd) > 0
-      ? Number(Number(p.priceUsd).toFixed(2))
-      : 49;
+    Number.isFinite(parsedFallback) && parsedFallback > 0 ? Number(parsedFallback.toFixed(2)) : 0;
   const fallbackUrl = sanitizeSafeUrl(p.affiliateUrl, false) || 'https://www.amazon.com';
 
   const offers: StoreOffer[] =
@@ -2273,7 +2310,7 @@ function normalizeProduct(p: Partial<Product>): Product {
         ? seedMatch.storeOffers
         : [{ storeName: fallbackStore, priceUsd: fallbackPrice, affiliateUrl: fallbackUrl }];
 
-  const sorted = [...offers].sort((a, b) => a.priceUsd - b.priceUsd);
+  const sorted = sortOffersPreferringPriced(offers);
   const best = sorted[0];
 
   const nameEn =
@@ -2343,6 +2380,7 @@ function normalizeProduct(p: Partial<Product>): Product {
       Number.isFinite(Number(p.originalPriceUsd)) && Number(p.originalPriceUsd) > 0
         ? Number(p.originalPriceUsd)
         : undefined,
+    hideFixedPrice: typeof p.hideFixedPrice === 'boolean' ? p.hideFixedPrice : undefined,
     rating,
     reviewCount,
     code: inferInitialProductCode(p),
@@ -2794,8 +2832,8 @@ export function generatePublishedSeedCatalogTsContent(
   };
 
   return `// Auto-generated by NovaPicks Owner Store Console on ${exportedAt}
-// Upload this file as src/data/seedCatalog.ts in your repository to publish all ${sanitizedProducts.length} products,
-// exact search codes, and manual Today's Picks (${pickSummary}) to every visitor on fresh browsers.
+// Upload this file directly to src/utils/seedCatalog.ts (or src/data/seedCatalog.ts) on GitHub
+// to publish all ${sanitizedProducts.length} products, exact search codes, and manual Today's Picks (${pickSummary}).
 
 import type { Product, SiteSettings } from '../types/store.ts';
 
@@ -2803,9 +2841,10 @@ export const PUBLISHED_CATALOG_VERSION = ${JSON.stringify(exportedAt)};
 
 export const DEFAULT_SETTINGS: SiteSettings = ${escapeTsJson(safeSettings)};
 
-export const SEED_PRODUCTS: Product[] = ${escapeTsJson(sanitizedProducts)};
+export const INITIAL_PRODUCTS: Product[] = ${escapeTsJson(sanitizedProducts)};
 
-export const PUBLISHED_SEED_PRODUCTS: Product[] = SEED_PRODUCTS;
+export const SEED_PRODUCTS: Product[] = INITIAL_PRODUCTS;
+export const PUBLISHED_SEED_PRODUCTS: Product[] = INITIAL_PRODUCTS;
 `;
 }
 
@@ -2888,6 +2927,7 @@ export interface Product {
   highlightsAr: string[];
   priceUsd: number;
   originalPriceUsd?: number;
+  hideFixedPrice?: boolean;
   rating: number;
   reviewCount: number;
   storeName: StoreName;
@@ -3105,6 +3145,7 @@ export interface ProductSaveInput {
   nameAr: string;
   category: CategoryId;
   originalPriceUsd?: number;
+  hideFixedPrice?: boolean;
   rating: number;
   reviewCount: number;
   code?: string;
@@ -3199,7 +3240,7 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
     throw new Error('Please provide a valid product name, category, and at least one store offer.');
   }
 
-  const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
+  const bestOffer = sortOffersPreferringPriced(storeOffers)[0];
   const now = new Date().toISOString();
   const isProductOfTheDay = Boolean(input.isProductOfTheDay);
   const explicitOrder = normalizeTodaysPickOrder(input.todaysPickOrder);
@@ -3253,9 +3294,14 @@ export async function createLocalProduct(input: ProductSaveInput): Promise<Produ
     highlightsAr: highlightsAr.length > 0 ? highlightsAr : prosAr.slice(0, 3),
     priceUsd: bestOffer.priceUsd,
     originalPriceUsd:
-      originalPriceUsd && Number.isFinite(originalPriceUsd) && originalPriceUsd > bestOffer.priceUsd
+      !input.hideFixedPrice &&
+      bestOffer.priceUsd > 0 &&
+      originalPriceUsd &&
+      Number.isFinite(originalPriceUsd) &&
+      originalPriceUsd > bestOffer.priceUsd
         ? Number(originalPriceUsd.toFixed(2))
         : undefined,
+    hideFixedPrice: Boolean(input.hideFixedPrice),
     rating: Number(rating.toFixed(1)),
     reviewCount,
     code: normalizedCode || undefined,
@@ -3310,7 +3356,7 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
     throw new Error('At least one valid store offer is required.');
   }
 
-  const bestOffer = [...storeOffers].sort((a, b) => a.priceUsd - b.priceUsd)[0];
+  const bestOffer = sortOffersPreferringPriced(storeOffers)[0];
   const isProductOfTheDay =
     input.isProductOfTheDay !== undefined ? Boolean(input.isProductOfTheDay) : existing.isProductOfTheDay;
   const nextOrder =
@@ -3367,9 +3413,15 @@ export async function updateLocalProduct(id: string, input: Partial<ProductSaveI
       input.highlightsAr !== undefined ? parseStringList(input.highlightsAr, 3) : existing.highlightsAr,
     priceUsd: bestOffer.priceUsd,
     originalPriceUsd:
-      originalPriceUsd && Number.isFinite(originalPriceUsd) && originalPriceUsd > bestOffer.priceUsd
+      !(input.hideFixedPrice !== undefined ? Boolean(input.hideFixedPrice) : Boolean(existing.hideFixedPrice)) &&
+      bestOffer.priceUsd > 0 &&
+      originalPriceUsd &&
+      Number.isFinite(originalPriceUsd) &&
+      originalPriceUsd > bestOffer.priceUsd
         ? Number(originalPriceUsd.toFixed(2))
         : undefined,
+    hideFixedPrice:
+      input.hideFixedPrice !== undefined ? Boolean(input.hideFixedPrice) : existing.hideFixedPrice,
     rating:
       input.rating !== undefined
         ? Number(Math.min(5, Math.max(1, Number(input.rating))).toFixed(1))
@@ -4838,13 +4890,16 @@ export function HeroSpotlight({
                         ? `${t.availableAtStore} ${bestOffer.storeName}`
                         : t.comparePrices}
                     </span>
-                    <span className="text-[11px] font-medium text-slate-300">
-                      {t.lastCheckedPrefix} {getLastPriceChecked(productOfDay)}
-                    </span>
+                    {!shouldShowLivePrice(productOfDay, bestOffer) && (
+                      <span className="text-[11px] font-medium text-slate-300">
+                        {t.lastCheckedPrefix} {getLastPriceChecked(productOfDay)}
+                      </span>
+                    )}
                   </div>
                   <div className="divide-y divide-slate-800/80">
                     {sortedOffers.slice(0, 4).map((offer, idx) => {
                       const isPrimary = idx === 0;
+                      const offerIsLive = shouldShowLivePrice(productOfDay, offer);
                       return (
                         <a
                           key={offer.storeName}
@@ -4854,20 +4909,31 @@ export function HeroSpotlight({
                           onClick={() => recordLocalOutboundClick(productOfDay, offer.storeName)}
                           className="py-2 flex items-center justify-between gap-3 text-xs hover:bg-[#0F1938]/70 px-1.5 rounded transition-colors"
                         >
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
                             <span className="font-semibold text-white">{offer.storeName}</span>
-                            <span className="text-[11px] font-medium text-[#10B981]">
-                              {t.checkPriceCta} {offer.storeName}
-                            </span>
+                            {!offerIsLive && (
+                              <span className="text-[11px] font-medium text-[#10B981]">
+                                {t.checkPriceCta} {offer.storeName}
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
-                            <span
-                              className={`font-bold tabular-nums ${
-                                isPrimary ? 'text-[#FACC15]' : 'text-slate-300'
-                              }`}
-                            >
-                              {formatPrice(offer.priceUsd, currency)}
-                            </span>
+                            {offerIsLive ? (
+                              <span className="inline-flex items-center gap-1.5 font-semibold text-[#10B981]">
+                                <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" aria-hidden="true" />
+                                <span>
+                                  {t.livePriceDealsLabel} {offer.storeName}
+                                </span>
+                              </span>
+                            ) : (
+                              <span
+                                className={`font-bold tabular-nums ${
+                                  isPrimary ? 'text-[#FACC15]' : 'text-slate-300'
+                                }`}
+                              >
+                                {formatPrice(offer.priceUsd, currency)}
+                              </span>
+                            )}
                             <ArrowUpRight className="w-3.5 h-3.5 text-[#E5C158]" />
                           </div>
                         </a>
@@ -4920,12 +4986,23 @@ export function HeroSpotlight({
               {/* Price & Actions */}
               <div className="pt-4 border-t border-[#D4AF37]/20">
                 <div className="flex flex-wrap items-baseline gap-2.5 mb-1">
-                  <span className="font-display text-2xl sm:text-3xl font-bold text-[#FACC15] tabular-nums">
-                    {formatPrice(bestOffer.priceUsd, currency)}
-                  </span>
-                  <span className="text-xs font-medium text-slate-300">
-                    {t.lastCheckedPrefix} {getLastPriceChecked(productOfDay)} · {bestOffer.storeName}
-                  </span>
+                  {shouldShowLivePrice(productOfDay, bestOffer) ? (
+                    <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#10B981]/12 border border-[#10B981]/35 text-xs sm:text-sm font-semibold text-[#10B981]">
+                      <span className="w-2 h-2 rounded-full bg-[#10B981] shrink-0" aria-hidden="true" />
+                      <span>
+                        {t.livePriceDealsLabel} {bestOffer.storeName}
+                      </span>
+                    </span>
+                  ) : (
+                    <>
+                      <span className="font-display text-2xl sm:text-3xl font-bold text-[#FACC15] tabular-nums">
+                        {formatPrice(bestOffer.priceUsd, currency)}
+                      </span>
+                      <span className="text-xs font-medium text-slate-300">
+                        {t.lastCheckedPrefix} {getLastPriceChecked(productOfDay)} · {bestOffer.storeName}
+                      </span>
+                    </>
+                  )}
                 </div>
                 {productOfDay.isEditorsChoice && (
                   <p className="text-[11px] text-slate-400 mb-3">{t.editorsChoiceFootnote}</p>
@@ -5034,9 +5111,15 @@ export function HeroSpotlight({
                     <p className="mt-0.5 text-sm font-semibold text-[#E5C158] truncate">
                       {itemTitle}
                     </p>
-                    <p className="mt-0.5 text-xs font-bold text-[#FACC15] tabular-nums">
-                      {formatPrice(itemBest.priceUsd, currency)}
-                    </p>
+                    {shouldShowLivePrice(item, itemBest) ? (
+                      <p className="mt-0.5 text-[11px] font-semibold text-[#10B981] truncate">
+                        {t.livePriceDealsLabel} {itemBest.storeName}
+                      </p>
+                    ) : (
+                      <p className="mt-0.5 text-xs font-bold text-[#FACC15] tabular-nums">
+                        {formatPrice(itemBest.priceUsd, currency)}
+                      </p>
+                    )}
                   </div>
                 </button>
               );
@@ -5244,17 +5327,29 @@ export function ProductCard({
           <div className="mt-3.5 bg-[#070E22]/70 border border-[#D4AF37]/20 rounded-xl p-2.5">
             {sortedOffers.length === 1 ? (
               <div className="py-1 px-1.5 flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-[#10B981]">
-                  {t.availableAtStore} {bestOffer.storeName}
-                </span>
-                <span className="font-bold tabular-nums text-[#FACC15]">
-                  {formatPrice(bestOffer.priceUsd, currency)}
-                </span>
+                {shouldShowLivePrice(product, bestOffer) ? (
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#10B981]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" aria-hidden="true" />
+                    <span>
+                      {t.livePriceDealsLabel} {bestOffer.storeName}
+                    </span>
+                  </span>
+                ) : (
+                  <>
+                    <span className="font-semibold text-[#10B981]">
+                      {t.availableAtStore} {bestOffer.storeName}
+                    </span>
+                    <span className="font-bold tabular-nums text-[#FACC15]">
+                      {formatPrice(bestOffer.priceUsd, currency)}
+                    </span>
+                  </>
+                )}
               </div>
             ) : (
               <div className="divide-y divide-slate-800/80">
                 {sortedOffers.slice(0, 3).map((offer, idx) => {
                   const isPrimary = idx === 0;
+                  const offerIsLive = shouldShowLivePrice(product, offer);
                   return (
                     <a
                       key={offer.storeName}
@@ -5268,18 +5363,29 @@ export function ProductCard({
                         <span className="font-semibold text-white truncate">
                           {offer.storeName}
                         </span>
-                        <span className="text-[10px] font-medium text-[#10B981] whitespace-nowrap">
-                          {t.checkPriceCta} {offer.storeName}
-                        </span>
+                        {!offerIsLive && (
+                          <span className="text-[10px] font-medium text-[#10B981] whitespace-nowrap">
+                            {t.checkPriceCta} {offer.storeName}
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <span
-                          className={`font-bold tabular-nums ${
-                            isPrimary ? 'text-[#FACC15]' : 'text-slate-300'
-                          }`}
-                        >
-                          {formatPrice(offer.priceUsd, currency)}
-                        </span>
+                        {offerIsLive ? (
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#10B981] text-[11px]">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" aria-hidden="true" />
+                            <span>
+                              {t.livePriceDealsLabel} {offer.storeName}
+                            </span>
+                          </span>
+                        ) : (
+                          <span
+                            className={`font-bold tabular-nums ${
+                              isPrimary ? 'text-[#FACC15]' : 'text-slate-300'
+                            }`}
+                          >
+                            {formatPrice(offer.priceUsd, currency)}
+                          </span>
+                        )}
                         <ArrowUpRight className="w-3 h-3 text-[#E5C158]" />
                       </div>
                     </a>
@@ -5324,15 +5430,24 @@ export function ProductCard({
 
         {/* Last Checked Price + Clean Single Primary Action */}
         <div className="pt-3.5 border-t border-[#D4AF37]/20">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-            <div className="flex items-baseline gap-2">
-              <span className="font-display text-xl font-bold text-[#FACC15] tabular-nums">
-                {formatPrice(bestOffer.priceUsd, currency)}
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            {shouldShowLivePrice(product, bestOffer) ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#10B981]/12 border border-[#10B981]/35 text-xs font-semibold text-[#10B981]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" aria-hidden="true" />
+                <span>
+                  {t.livePriceDealsLabel} {bestOffer.storeName}
+                </span>
               </span>
-              <span className="text-[11px] text-slate-300">
-                {t.lastCheckedPrefix} {getLastPriceChecked(product)}
-              </span>
-            </div>
+            ) : (
+              <div className="flex items-baseline gap-2">
+                <span className="font-display text-xl font-bold text-[#FACC15] tabular-nums">
+                  {formatPrice(bestOffer.priceUsd, currency)}
+                </span>
+                <span className="text-[11px] text-slate-300">
+                  {t.lastCheckedPrefix} {getLastPriceChecked(product)}
+                </span>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => onOpenDetail(product)}
@@ -5625,19 +5740,30 @@ export function ProductDetailModal({
               {/* Last Checked Price Summary + Buy Button */}
               <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[#D4AF37]/20">
                 <div>
-                  <p className="text-xs text-slate-300 font-medium">
-                    {t.lastCheckedPrefix} {lastChecked} ·{' '}
-                    <span className="text-[#10B981] font-semibold">
-                      {sortedOffers.length === 1
-                        ? `${t.availableAtStore} ${bestOffer.storeName}`
-                        : bestOffer.storeName}
+                  {shouldShowLivePrice(product, bestOffer) ? (
+                    <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#10B981]/12 border border-[#10B981]/35 text-sm font-semibold text-[#10B981]">
+                      <span className="w-2 h-2 rounded-full bg-[#10B981] shrink-0" aria-hidden="true" />
+                      <span>
+                        {t.livePriceDealsLabel} {bestOffer.storeName}
+                      </span>
                     </span>
-                  </p>
-                  <div className="flex items-baseline gap-2.5 mt-0.5">
-                    <span className="font-display text-3xl font-bold text-[#FACC15] tabular-nums">
-                      {formatPrice(bestOffer.priceUsd, currency)}
-                    </span>
-                  </div>
+                  ) : (
+                    <>
+                      <p className="text-xs text-slate-300 font-medium">
+                        {t.lastCheckedPrefix} {lastChecked} ·{' '}
+                        <span className="text-[#10B981] font-semibold">
+                          {sortedOffers.length === 1
+                            ? `${t.availableAtStore} ${bestOffer.storeName}`
+                            : bestOffer.storeName}
+                        </span>
+                      </p>
+                      <div className="flex items-baseline gap-2.5 mt-0.5">
+                        <span className="font-display text-3xl font-bold text-[#FACC15] tabular-nums">
+                          {formatPrice(bestOffer.priceUsd, currency)}
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -5693,14 +5819,17 @@ export function ProductDetailModal({
                 </h3>
                 <p className="text-xs text-slate-300 mt-0.5">{t.lowestVerified}</p>
               </div>
-              <span className="text-xs font-medium text-slate-300">
-                {t.lastCheckedPrefix} {lastChecked}
-              </span>
+              {!shouldShowLivePrice(product, bestOffer) && (
+                <span className="text-xs font-medium text-slate-300">
+                  {t.lastCheckedPrefix} {lastChecked}
+                </span>
+              )}
             </div>
 
             <div className="divide-y divide-slate-800/80">
               {sortedOffers.map((offer, idx) => {
                 const isPrimary = idx === 0;
+                const offerIsLive = shouldShowLivePrice(product, offer);
                 return (
                   <div
                     key={offer.storeName}
@@ -5712,19 +5841,30 @@ export function ProductDetailModal({
                       <span className="font-display text-sm sm:text-base font-bold text-white">
                         {offer.storeName}
                       </span>
-                      <span className="text-[11px] text-slate-400">
-                        {t.lastCheckedPrefix} {lastChecked}
-                      </span>
+                      {!offerIsLive && (
+                        <span className="text-[11px] text-slate-400">
+                          {t.lastCheckedPrefix} {lastChecked}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-4 ms-auto">
-                      <span
-                        className={`font-display text-lg font-bold tabular-nums ${
-                          isPrimary ? 'text-[#FACC15]' : 'text-slate-200'
-                        }`}
-                      >
-                        {formatPrice(offer.priceUsd, currency)}
-                      </span>
+                      {offerIsLive ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#10B981]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" aria-hidden="true" />
+                          <span>
+                            {t.livePriceDealsLabel} {offer.storeName}
+                          </span>
+                        </span>
+                      ) : (
+                        <span
+                          className={`font-display text-lg font-bold tabular-nums ${
+                            isPrimary ? 'text-[#FACC15]' : 'text-slate-200'
+                          }`}
+                        >
+                          {formatPrice(offer.priceUsd, currency)}
+                        </span>
+                      )}
                       <a
                         href={offer.affiliateUrl}
                         target="_blank"
@@ -5856,19 +5996,30 @@ export function ProductDetailModal({
             </div>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <p className="text-xs text-slate-300 font-medium">
-                  {t.lastCheckedPrefix} {lastChecked} ·{' '}
-                  <span className="text-[#10B981] font-semibold">
-                    {sortedOffers.length === 1
-                      ? `${t.availableAtStore} ${bestOffer.storeName}`
-                      : bestOffer.storeName}
+                {shouldShowLivePrice(product, bestOffer) ? (
+                  <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#10B981]/12 border border-[#10B981]/35 text-sm font-semibold text-[#10B981]">
+                    <span className="w-2 h-2 rounded-full bg-[#10B981] shrink-0" aria-hidden="true" />
+                    <span>
+                      {t.livePriceDealsLabel} {bestOffer.storeName}
+                    </span>
                   </span>
-                </p>
-                <div className="flex items-baseline gap-2.5 mt-0.5">
-                  <span className="font-display text-2xl sm:text-3xl font-bold text-[#FACC15] tabular-nums">
-                    {formatPrice(bestOffer.priceUsd, currency)}
-                  </span>
-                </div>
+                ) : (
+                  <>
+                    <p className="text-xs text-slate-300 font-medium">
+                      {t.lastCheckedPrefix} {lastChecked} ·{' '}
+                      <span className="text-[#10B981] font-semibold">
+                        {sortedOffers.length === 1
+                          ? `${t.availableAtStore} ${bestOffer.storeName}`
+                          : bestOffer.storeName}
+                      </span>
+                    </p>
+                    <div className="flex items-baseline gap-2.5 mt-0.5">
+                      <span className="font-display text-2xl sm:text-3xl font-bold text-[#FACC15] tabular-nums">
+                        {formatPrice(bestOffer.priceUsd, currency)}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
                 {showAdminTools && (
@@ -6389,6 +6540,7 @@ interface ProductFormState {
   nameAr: string;
   category: CategoryId;
   originalPriceUsd: string;
+  hideFixedPrice: boolean;
   rating: string;
   reviewCount: string;
   code: string;
@@ -6426,6 +6578,7 @@ function createEmptyForm(): ProductFormState {
     nameAr: '',
     category: 'smart-home',
     originalPriceUsd: '',
+    hideFixedPrice: true,
     rating: '4.9',
     reviewCount: '0',
     code: '',
@@ -6570,6 +6723,8 @@ export function AdminModal({
 
     const lastCheckedLabel = getLastPriceChecked(selected);
 
+    const useLivePrice = shouldShowLivePrice(selected, best);
+
     if (broadcastLang === 'ar') {
       const bullets = (
         selected.prosAr.length > 0 ? selected.prosAr : selected.highlightsAr
@@ -6578,12 +6733,16 @@ export function AdminModal({
         .map((b) => `• ${b}`)
         .join('\n');
       setBroadcastSubject(
-        `✨ ترشيح نوفا بيكس: ${selected.nameAr} ($${best.priceUsd} · آخر فحص للسعر: ${lastCheckedLabel})`
+        useLivePrice
+          ? `✨ ترشيح نوفا بيكس: ${selected.nameAr}`
+          : `✨ ترشيح نوفا بيكس: ${selected.nameAr} ($${best.priceUsd} · آخر فحص للسعر: ${lastCheckedLabel})`
       );
       setBroadcastBody(
         `مرحباً،\n\nاخترنا لك اليوم منتجاً عملياً مميزاً لحياتك اليومية من منصة نوفا بيكس (NovaPicks):\n\n` +
           `📌 المنتج: ${selected.nameAr}\n` +
-          `💰 السعر (آخر فحص: ${lastCheckedLabel}): $${best.priceUsd} عبر ${best.storeName} (قابل للتغيير في صفحة التاجر)\n` +
+          (useLivePrice
+            ? `💰 السعر المباشر والعروض على ${best.storeName}\n`
+            : `💰 السعر (آخر فحص: ${lastCheckedLabel}): $${best.priceUsd} عبر ${best.storeName} (قابل للتغيير في صفحة التاجر)\n`) +
           (imageLink ? `🖼️ رابط صورة المنتج: ${imageLink}\n` : '') +
           `\nأهم الفوائد لحياتك اليومية:\n${bullets || `• ${selected.descriptionAr}`}\n\n` +
           `🔎 اطلع على المراجعة الكاملة والعيوب الصريحة وطريقة التشغيل وروابط المتاجر عبر الرابط المباشر:\n${productLink}\n\n` +
@@ -6597,12 +6756,16 @@ export function AdminModal({
         .map((b) => `• ${b}`)
         .join('\n');
       setBroadcastSubject(
-        `✨ NovaPicks Smart Find: ${selected.nameEn} ($${best.priceUsd} · Last checked: ${lastCheckedLabel})`
+        useLivePrice
+          ? `✨ NovaPicks Smart Find: ${selected.nameEn}`
+          : `✨ NovaPicks Smart Find: ${selected.nameEn} ($${best.priceUsd} · Last checked: ${lastCheckedLabel})`
       );
       setBroadcastBody(
         `Hi there,\n\nHere is today's handpicked daily-life gadget from NovaPicks:\n\n` +
           `📌 Product: ${selected.nameEn}\n` +
-          `💰 Price (Last checked: ${lastCheckedLabel}): $${best.priceUsd} on ${best.storeName} (subject to change)\n` +
+          (useLivePrice
+            ? `💰 Live price & deals on ${best.storeName}\n`
+            : `💰 Price (Last checked: ${lastCheckedLabel}): $${best.priceUsd} on ${best.storeName} (subject to change)\n`) +
           (imageLink ? `🖼️ Product Image: ${imageLink}\n` : '') +
           `\nWhy it helps your daily routine:\n${bullets || `• ${selected.descriptionEn}`}\n\n` +
           `🔎 Read our full honest breakdown (including cons, setup guide & merchant links):\n${productLink}\n\n` +
@@ -6724,12 +6887,15 @@ export function AdminModal({
     const storeOffers: StoreOffer[] = [];
     for (const storeName of GLOBAL_STORES) {
       const draft = form.storeDrafts[storeName];
-      const price = Number(draft.priceUsd);
+      const rawPrice = draft.priceUsd.trim();
+      const parsedPrice = rawPrice === '' ? 0 : Number(rawPrice);
       const url = draft.affiliateUrl.trim();
-      if (url && Number.isFinite(price) && price > 0) {
+      if (url) {
+        const safePrice =
+          Number.isFinite(parsedPrice) && parsedPrice > 0 ? Number(parsedPrice.toFixed(2)) : 0;
         storeOffers.push({
           storeName,
-          priceUsd: Number(price.toFixed(2)),
+          priceUsd: safePrice,
           affiliateUrl: url,
         });
       }
@@ -6740,8 +6906,8 @@ export function AdminModal({
         type: 'err',
         msg:
           lang === 'ar'
-            ? 'يرجى إدخال السعر ورابط العمولة لمتجر واحد على الأقل من المتاجر العالمية.'
-            : 'Please enter a valid price and affiliate URL for at least one global store.',
+            ? 'يرجى إدخال رابط العمولة لمتجر واحد على الأقل من المتاجر العالمية.'
+            : 'Please enter a valid affiliate URL for at least one global store.',
       });
       return;
     }
@@ -6772,6 +6938,7 @@ export function AdminModal({
       nameAr: form.nameAr || form.nameEn,
       category: form.category,
       originalPriceUsd: form.originalPriceUsd ? Number(form.originalPriceUsd) : undefined,
+      hideFixedPrice: form.hideFixedPrice,
       rating: Number(form.rating) || 4.8,
       reviewCount:
         Number.isFinite(parsedReviewCount) && parsedReviewCount > 0
@@ -7178,8 +7345,8 @@ export function AdminModal({
         type: 'ok',
         msg:
           lang === 'ar'
-            ? `✓ تم تصدير seedCatalog.ts جاهز للنشر (${products.length} منتجاً). ارفعه مكان src/data/seedCatalog.ts ليظهر لكل الزوار الجدد فوراً. (${picksSummary})`
-            : `✓ Exported published seedCatalog.ts (${products.length} products). Replace src/data/seedCatalog.ts in your repo to publish live to all fresh browsers. (${picksSummary})`,
+            ? `✓ تم تصدير seedCatalog.ts (${products.length} منتجاً) مع INITIAL_PRODUCTS وأكواد البحث ومواضع مختارات اليوم. ارفعه إلى src/utils/seedCatalog.ts على GitHub. (${picksSummary})`
+            : `✓ Exported seedCatalog.ts (${products.length} products) exporting INITIAL_PRODUCTS with codes and Today's Picks. Upload directly to src/utils/seedCatalog.ts on GitHub. (${picksSummary})`,
       });
     } catch {
       setBackupFeedback({
@@ -7258,7 +7425,7 @@ export function AdminModal({
     for (const offer of offers) {
       if (drafts[offer.storeName]) {
         drafts[offer.storeName] = {
-          priceUsd: String(offer.priceUsd),
+          priceUsd: offer.priceUsd > 0 ? String(offer.priceUsd) : '',
           affiliateUrl: offer.affiliateUrl,
         };
       }
@@ -7270,6 +7437,7 @@ export function AdminModal({
       nameAr: product.nameAr,
       category: product.category,
       originalPriceUsd: product.originalPriceUsd ? String(product.originalPriceUsd) : '',
+      hideFixedPrice: Boolean(product.hideFixedPrice) || !product.priceUsd || product.priceUsd <= 0,
       rating: String(product.rating),
       reviewCount: String(product.reviewCount ?? 0),
       code: product.code || '',
@@ -8009,13 +8177,27 @@ export function AdminModal({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-xs font-bold text-[#FACC15]">
                         {lang === 'ar'
-                          ? 'روابط المتاجر والأسعار (أدخل السعر ورابط العمولة للمتاجر المتوفرة فقط)'
-                          : 'Merchant Offers & Prices (Enter Price & Affiliate URL for available stores only)'}
+                          ? 'روابط المتاجر والأسعار (السعر اختياري — يمكنك تركه فارغاً أو إدخال 0)'
+                          : 'Merchant Offers & Prices (Price is optional — leave empty or enter 0 for live price)'}
                       </h3>
                       <span className="text-[11px] font-medium text-slate-300">
                         {t.lastCheckedPrefix} {form.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED}
                       </span>
                     </div>
+
+                    <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-[#0F1938] border border-emerald-500/35 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={form.hideFixedPrice}
+                        onChange={(e) =>
+                          setForm((prev) => ({ ...prev, hideFixedPrice: e.target.checked }))
+                        }
+                        className="w-4 h-4 accent-[#10B981] rounded cursor-pointer shrink-0"
+                      />
+                      <span className="text-xs font-semibold text-emerald-300">
+                        Show &apos;Check live price&apos; instead of fixed number
+                      </span>
+                    </label>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {GLOBAL_STORES.map((storeName) => {
@@ -8030,7 +8212,7 @@ export function AdminModal({
                               <input
                                 type="number"
                                 step="0.01"
-                                min="0.5"
+                                min="0"
                                 value={draft.priceUsd}
                                 onChange={(e) =>
                                   setForm((prev) => ({
@@ -8044,8 +8226,8 @@ export function AdminModal({
                                     },
                                   }))
                                 }
-                                placeholder="Price $ USD"
-                                className="w-28 h-8 px-2.5 text-xs bg-[#070E22] text-[#FACC15] border border-[#D4AF37]/30 rounded tabular-nums"
+                                placeholder="Optional ($ USD)"
+                                className="w-32 h-8 px-2.5 text-xs bg-[#070E22] text-[#FACC15] border border-[#D4AF37]/30 rounded tabular-nums"
                               />
                             </div>
                             <input
@@ -8473,20 +8655,20 @@ export function AdminModal({
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={handleExportPublishedSeedCatalog}
-                          className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] text-[#050A18] text-xs font-extrabold shadow-lg shadow-amber-500/20 cursor-pointer transition-colors"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Export Published Catalog (seedCatalog.ts)</span>
-                        </button>
-
-                        <button
-                          type="button"
                           onClick={handleExportBackup}
                           className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#050A18] text-xs font-bold cursor-pointer transition-colors"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>Export Backup (JSON)</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleExportPublishedSeedCatalog}
+                          className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#FACC15] hover:bg-[#EAB308] text-[#050A18] text-xs font-extrabold shadow-lg shadow-amber-500/20 cursor-pointer transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Export seedCatalog.ts</span>
                         </button>
 
                         <label className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold cursor-pointer transition-colors">
@@ -8569,7 +8751,7 @@ export function AdminModal({
                           className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#FACC15]/15 hover:bg-[#FACC15]/25 border border-[#FACC15]/45 text-[#FACC15] text-[11px] font-bold cursor-pointer transition-colors"
                         >
                           <Download className="w-3 h-3" />
-                          <span>Export Published Catalog (seedCatalog.ts)</span>
+                          <span>Export seedCatalog.ts</span>
                         </button>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -8655,7 +8837,9 @@ export function AdminModal({
                               </span>
                               <span>·</span>
                               <span className="tabular-nums text-[#FACC15] font-bold">
-                                ${product.priceUsd}
+                                {shouldShowLivePrice(product)
+                                  ? `${t.livePriceDealsLabel} ${product.storeName}`
+                                  : `$${product.priceUsd}`}
                               </span>
                               <span>·</span>
                               <span>
@@ -9053,7 +9237,8 @@ export function AdminModal({
                           ) : (
                             products.map((p) => (
                               <option key={p.id} value={p.id}>
-                                {broadcastLang === 'ar' ? p.nameAr : p.nameEn} (${p.priceUsd})
+                                {broadcastLang === 'ar' ? p.nameAr : p.nameEn}{' '}
+                                {shouldShowLivePrice(p) ? `(${p.storeName})` : `($${p.priceUsd})`}
                               </option>
                             ))
                           )}
@@ -9973,11 +10158,17 @@ export default function App() {
 
     return [...list].sort((a, b) => {
       if (sortBy === 'rating') return b.rating - a.rating;
-      if (sortBy === 'price-asc') {
-        return getBestStoreOffer(a).priceUsd - getBestStoreOffer(b).priceUsd;
-      }
-      if (sortBy === 'price-desc') {
-        return getBestStoreOffer(b).priceUsd - getBestStoreOffer(a).priceUsd;
+      if (sortBy === 'price-asc' || sortBy === 'price-desc') {
+        const bestA = getBestStoreOffer(a);
+        const bestB = getBestStoreOffer(b);
+        const liveA = shouldShowLivePrice(a, bestA);
+        const liveB = shouldShowLivePrice(b, bestB);
+        if (liveA && liveB) return 0;
+        if (liveA) return 1;
+        if (liveB) return -1;
+        return sortBy === 'price-asc'
+          ? bestA.priceUsd - bestB.priceUsd
+          : bestB.priceUsd - bestA.priceUsd;
       }
       const scoreA =
         (a.isProductOfTheDay ? 4 : 0) + (a.isWeeklyTrend ? 2 : 0) + (a.isEditorsChoice ? 1 : 0);
@@ -10262,20 +10453,31 @@ export default function App() {
                         </div>
 
                         <div className="pt-2.5 border-t border-[#D4AF37]/15 space-y-2.5">
-                          <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <div className="flex items-baseline gap-1.5 flex-wrap">
-                              <span className="font-display text-base sm:text-lg font-bold text-[#FACC15] tabular-nums">
-                                {formatPrice(best.priceUsd, currency)}
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            {shouldShowLivePrice(item, best) ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#10B981]/12 border border-[#10B981]/35 text-[11px] font-semibold text-[#10B981]">
+                                <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" aria-hidden="true" />
+                                <span>
+                                  {t.livePriceDealsLabel} {best.storeName}
+                                </span>
                               </span>
-                              <span className="text-[10px] text-slate-300">
-                                {t.lastCheckedPrefix} {lastChecked}
-                              </span>
-                            </div>
-                            <span className="text-[11px] font-semibold text-[#10B981]">
-                              {sortedOffers.length === 1
-                                ? `${t.availableAtStore} ${best.storeName}`
-                                : best.storeName}
-                            </span>
+                            ) : (
+                              <>
+                                <div className="flex items-baseline gap-1.5 flex-wrap">
+                                  <span className="font-display text-base sm:text-lg font-bold text-[#FACC15] tabular-nums">
+                                    {formatPrice(best.priceUsd, currency)}
+                                  </span>
+                                  <span className="text-[10px] text-slate-300">
+                                    {t.lastCheckedPrefix} {lastChecked}
+                                  </span>
+                                </div>
+                                <span className="text-[11px] font-semibold text-[#10B981]">
+                                  {sortedOffers.length === 1
+                                    ? `${t.availableAtStore} ${best.storeName}`
+                                    : best.storeName}
+                                </span>
+                              </>
+                            )}
                           </div>
 
                           <a
@@ -10714,20 +10916,31 @@ export default function App() {
                         </div>
 
                         <div className="pt-3 border-t border-[#D4AF37]/15 space-y-2.5">
-                          <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <div className="flex items-baseline gap-1.5 flex-wrap">
-                              <span className="font-display text-lg font-bold text-[#FACC15] tabular-nums">
-                                {formatPrice(best.priceUsd, currency)}
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            {shouldShowLivePrice(item, best) ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#10B981]/12 border border-[#10B981]/35 text-[11px] font-semibold text-[#10B981]">
+                                <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" aria-hidden="true" />
+                                <span>
+                                  {t.livePriceDealsLabel} {best.storeName}
+                                </span>
                               </span>
-                              <span className="text-[10px] text-slate-300">
-                                {t.lastCheckedPrefix} {lastChecked}
-                              </span>
-                            </div>
-                            <span className="text-[11px] font-bold text-[#10B981]">
-                              {sortedOffers.length === 1
-                                ? `${t.availableAtStore} ${best.storeName}`
-                                : best.storeName}
-                            </span>
+                            ) : (
+                              <>
+                                <div className="flex items-baseline gap-1.5 flex-wrap">
+                                  <span className="font-display text-lg font-bold text-[#FACC15] tabular-nums">
+                                    {formatPrice(best.priceUsd, currency)}
+                                  </span>
+                                  <span className="text-[10px] text-slate-300">
+                                    {t.lastCheckedPrefix} {lastChecked}
+                                  </span>
+                                </div>
+                                <span className="text-[11px] font-bold text-[#10B981]">
+                                  {sortedOffers.length === 1
+                                    ? `${t.availableAtStore} ${best.storeName}`
+                                    : best.storeName}
+                                </span>
+                              </>
+                            )}
                           </div>
 
                           <a
