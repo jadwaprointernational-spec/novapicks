@@ -46,6 +46,7 @@ export interface Product {
   highlightsAr: string[];
   priceUsd: number;
   originalPriceUsd?: number;
+  hideFixedPrice?: boolean;
   rating: number;
   reviewCount: number;
   storeName: StoreName;
