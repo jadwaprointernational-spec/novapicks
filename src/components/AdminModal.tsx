@@ -39,7 +39,7 @@ import {
   type StoreOffer,
 } from '../types/store.ts';
 import { COPY } from '../i18n/copy.ts';
-import { buildSitemapXml, DEFAULT_LAST_PRICE_CHECKED, getBestStoreOffer } from '../utils/seo.ts';
+import { buildSitemapXml, DEFAULT_LAST_PRICE_CHECKED, getBestStoreOffer, shouldShowLivePrice } from '../utils/seo.ts';
 import { buildAiResearchPrompt, parseAiResearchResponse } from '../utils/aiResearch.ts';
 import {
   clearAllLocalProducts,
@@ -96,6 +96,7 @@ interface ProductFormState {
   nameAr: string;
   category: CategoryId;
   originalPriceUsd: string;
+  hideFixedPrice: boolean;
   rating: string;
   reviewCount: string;
   code: string;
@@ -133,6 +134,7 @@ function createEmptyForm(): ProductFormState {
     nameAr: '',
     category: 'smart-home',
     originalPriceUsd: '',
+    hideFixedPrice: true,
     rating: '4.9',
     reviewCount: '0',
     code: '',
@@ -270,6 +272,11 @@ export function AdminModal({
       : '';
     const best = getBestStoreOffer(selected);
 
+    const useLivePrice = shouldShowLivePrice(selected, best);
+    const livePriceLabel = useLivePrice
+      ? `${lang === 'ar' && broadcastLang === 'ar' ? 'السعر المباشر والعروض على' : 'Live price & deals on'} ${best.storeName}`
+      : '';
+
     if (broadcastLang === 'ar') {
       const bullets = (
         selected.prosAr.length > 0 ? selected.prosAr : selected.highlightsAr
@@ -277,11 +284,17 @@ export function AdminModal({
         .slice(0, 3)
         .map((b) => `• ${b}`)
         .join('\n');
-      setBroadcastSubject(`✨ ترشيح نوفا بيكس الذكي: ${selected.nameAr} ($${best.priceUsd})`);
+      setBroadcastSubject(
+        useLivePrice
+          ? `✨ ترشيح نوفا بيكس الذكي: ${selected.nameAr}`
+          : `✨ ترشيح نوفا بيكس الذكي: ${selected.nameAr} ($${best.priceUsd})`
+      );
       setBroadcastBody(
         `مرحباً،\n\nاخترنا لك اليوم منتجاً عملياً مميزاً لحياتك اليومية من منصة نوفا بيكس (NovaPicks):\n\n` +
           `📌 المنتج: ${selected.nameAr}\n` +
-          `💰 آخر فحص للسعر (${selected.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED}): $${best.priceUsd} عبر ${best.storeName}\n` +
+          (useLivePrice
+            ? `💰 السعر المباشر والعروض على ${best.storeName}\n`
+            : `💰 آخر فحص للسعر (${selected.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED}): $${best.priceUsd} عبر ${best.storeName}\n`) +
           (imageLink ? `🖼️ رابط صورة المنتج: ${imageLink}\n` : '') +
           `\nأهم الفوائد لحياتك اليومية:\n${bullets || `• ${selected.descriptionAr}`}\n\n` +
           `🔎 اطلع على المراجعة الكاملة والعيوب الصريحة وطريقة التشغيل وتحقق من السعر الحالي في صفحة التاجر:\n${productLink}\n\n` +
@@ -295,12 +308,16 @@ export function AdminModal({
         .map((b) => `• ${b}`)
         .join('\n');
       setBroadcastSubject(
-        `✨ NovaPicks Smart Find: ${selected.nameEn} ($${best.priceUsd})`
+        useLivePrice
+          ? `✨ NovaPicks Smart Find: ${selected.nameEn}`
+          : `✨ NovaPicks Smart Find: ${selected.nameEn} ($${best.priceUsd})`
       );
       setBroadcastBody(
         `Hi there,\n\nHere is today's handpicked daily-life gadget from NovaPicks:\n\n` +
           `📌 Product: ${selected.nameEn}\n` +
-          `💰 Last checked (${selected.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED}): $${best.priceUsd} on ${best.storeName} (subject to change)\n` +
+          (useLivePrice
+            ? `💰 ${livePriceLabel}\n`
+            : `💰 Last checked (${selected.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED}): $${best.priceUsd} on ${best.storeName} (subject to change)\n`) +
           (imageLink ? `🖼️ Product Image: ${imageLink}\n` : '') +
           `\nWhy it helps your daily routine:\n${bullets || `• ${selected.descriptionEn}`}\n\n` +
           `🔎 Read our full honest breakdown (including cons, setup guide & current merchant link):\n${productLink}\n\n` +
@@ -422,12 +439,15 @@ export function AdminModal({
     const storeOffers: StoreOffer[] = [];
     for (const storeName of GLOBAL_STORES) {
       const draft = form.storeDrafts[storeName];
-      const price = Number(draft.priceUsd);
+      const rawPrice = draft.priceUsd.trim();
+      const parsedPrice = rawPrice === '' ? 0 : Number(rawPrice);
       const url = draft.affiliateUrl.trim();
-      if (url && Number.isFinite(price) && price > 0) {
+      if (url) {
+        const safePrice =
+          Number.isFinite(parsedPrice) && parsedPrice > 0 ? Number(parsedPrice.toFixed(2)) : 0;
         storeOffers.push({
           storeName,
-          priceUsd: Number(price.toFixed(2)),
+          priceUsd: safePrice,
           affiliateUrl: url,
         });
       }
@@ -438,8 +458,8 @@ export function AdminModal({
         type: 'err',
         msg:
           lang === 'ar'
-            ? 'يرجى إدخال السعر ورابط العمولة لمتجر واحد على الأقل من المتاجر العالمية.'
-            : 'Please enter a valid price and affiliate URL for at least one global store.',
+            ? 'يرجى إدخال رابط العمولة لمتجر واحد على الأقل من المتاجر العالمية.'
+            : 'Please enter a valid affiliate URL for at least one global store.',
       });
       return;
     }
@@ -470,6 +490,7 @@ export function AdminModal({
       nameAr: form.nameAr || form.nameEn,
       category: form.category,
       originalPriceUsd: form.originalPriceUsd ? Number(form.originalPriceUsd) : undefined,
+      hideFixedPrice: form.hideFixedPrice,
       rating: Number(form.rating) || 4.8,
       reviewCount:
         Number.isFinite(parsedReviewCount) && parsedReviewCount > 0
@@ -822,7 +843,7 @@ export function AdminModal({
     for (const offer of offers) {
       if (drafts[offer.storeName]) {
         drafts[offer.storeName] = {
-          priceUsd: String(offer.priceUsd),
+          priceUsd: offer.priceUsd > 0 ? String(offer.priceUsd) : '',
           affiliateUrl: offer.affiliateUrl,
         };
       }
@@ -834,6 +855,7 @@ export function AdminModal({
       nameAr: product.nameAr,
       category: product.category,
       originalPriceUsd: product.originalPriceUsd ? String(product.originalPriceUsd) : '',
+      hideFixedPrice: Boolean(product.hideFixedPrice) || !product.priceUsd || product.priceUsd <= 0,
       rating: String(product.rating),
       reviewCount: String(product.reviewCount || 0),
       code: product.code || '',
@@ -1458,13 +1480,27 @@ export function AdminModal({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-xs font-bold text-[#FACC15]">
                         {lang === 'ar'
-                          ? 'روابط المتاجر والأسعار (أدخل السعر ورابط العمولة للمتاجر المتوفرة فقط)'
-                          : 'Merchant Offers & Prices (Enter Price & Affiliate URL for available stores only)'}
+                          ? 'روابط المتاجر والأسعار (السعر اختياري — يمكنك تركه فارغاً أو إدخال 0)'
+                          : 'Merchant Offers & Prices (Price is optional — leave empty or enter 0 for live price)'}
                       </h3>
                       <span className="text-[11px] font-medium text-slate-300">
                         {t.lastCheckedPrefix} {form.lastPriceChecked || DEFAULT_LAST_PRICE_CHECKED}
                       </span>
                     </div>
+
+                    <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-[#0F1938] border border-emerald-500/35 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={form.hideFixedPrice}
+                        onChange={(e) =>
+                          setForm((prev) => ({ ...prev, hideFixedPrice: e.target.checked }))
+                        }
+                        className="w-4 h-4 accent-[#10B981] rounded cursor-pointer shrink-0"
+                      />
+                      <span className="text-xs font-semibold text-emerald-300">
+                        Show &apos;Check live price&apos; instead of fixed number
+                      </span>
+                    </label>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {GLOBAL_STORES.map((storeName) => {
@@ -1479,7 +1515,7 @@ export function AdminModal({
                               <input
                                 type="number"
                                 step="0.01"
-                                min="0.5"
+                                min="0"
                                 value={draft.priceUsd}
                                 onChange={(e) =>
                                   setForm((prev) => ({
@@ -1493,8 +1529,8 @@ export function AdminModal({
                                     },
                                   }))
                                 }
-                                placeholder="Price $ USD"
-                                className="w-28 h-8 px-2.5 text-xs bg-[#070E22] text-[#FACC15] border border-[#D4AF37]/30 rounded tabular-nums"
+                                placeholder="Optional ($ USD)"
+                                className="w-32 h-8 px-2.5 text-xs bg-[#070E22] text-[#FACC15] border border-[#D4AF37]/30 rounded tabular-nums"
                               />
                             </div>
                             <input
@@ -2104,7 +2140,9 @@ export function AdminModal({
                               </span>
                               <span>·</span>
                               <span className="tabular-nums text-[#FACC15] font-bold">
-                                ${product.priceUsd}
+                                {shouldShowLivePrice(product)
+                                  ? `${t.livePriceDealsLabel} ${product.storeName}`
+                                  : `$${product.priceUsd}`}
                               </span>
                               <span>·</span>
                               <span>
@@ -2502,7 +2540,8 @@ export function AdminModal({
                           ) : (
                             products.map((p) => (
                               <option key={p.id} value={p.id}>
-                                {broadcastLang === 'ar' ? p.nameAr : p.nameEn} (${p.priceUsd})
+                                {broadcastLang === 'ar' ? p.nameAr : p.nameEn}{' '}
+                                {shouldShowLivePrice(p) ? `(${p.storeName})` : `($${p.priceUsd})`}
                               </option>
                             ))
                           )}
